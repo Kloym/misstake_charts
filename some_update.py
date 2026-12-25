@@ -1,19 +1,80 @@
-import pandas as pd
-import numpy as np
-import time
-import os
 import glob
-from datetime import datetime, timedelta
+import os
 import re
+import time
 import traceback
+from collections import defaultdict
+from datetime import datetime, timedelta
+from operator import itemgetter
+
+import pandas as pd
+
 from utils import ANESTHESIA_DICT, DIFFICULT_DEPARTMENTS, debug_print, generate_html_report
+
+
+REANIMATION_CODES = frozenset({
+    '056029', '56029', '083010', '083020', '083030', '083040', '083050',
+    '183010', '183020', '183030', '183040', '183050', '83010', '83020', '83030', '83040', '83050',
+})
+
+
+class _ReferenceIndex:
+    """Номера строк в исходном порядке, без копирования таблицы для каждой ИБ."""
+
+    def __init__(self, frame, mes_column, diagnosis_column):
+        self.frame = frame
+        self.by_mes = defaultdict(list)
+        self.by_pair = defaultdict(list)
+        for pos, (mes, diagnosis) in enumerate(zip(frame[mes_column], frame[diagnosis_column])):
+            self.by_mes[mes].append(pos)
+            self.by_pair[mes, diagnosis].append(pos)
+
+    def match(self, mes, diagnoses):
+        # Как у isin: точный, базовый и универсальные коды равноправны.
+        # При нескольких совпадениях первое правило определяется порядком CSV.
+        return sorted(
+            pos
+            for diagnosis in dict.fromkeys(diagnoses)
+            for pos in self.by_pair.get((mes, diagnosis), ())
+        )
+
+    def rows_for_mes(self, mes):
+        return self.frame.take(self.by_mes.get(mes, []))
+
+
+class _MscritIndex(_ReferenceIndex):
+    def __init__(self, frame):
+        super().__init__(frame, 'Код медицинской услуги', 'Код диагноза')
+        self.operations = frame['Код хирургической операции'].to_numpy()
+        self._fallback = {}
+
+    def first_operations(self, positions):
+        """Для каждого кода операции нужно первое подходящее правило."""
+        first = {}
+        for pos in positions:
+            first.setdefault(self.operations[pos], pos)
+        return first
+
+    def operations_for_mes(self, mes):
+        # Поиск без диагноза нужен лишь при отсутствии точного совпадения.
+        if mes not in self._fallback:
+            self._fallback[mes] = self.first_operations(self.by_mes.get(mes, ()))
+        return self._fallback[mes]
+
+
+def _index_msmkbe(frame):
+    return _ReferenceIndex(frame, 'Код медицинской услуги', 'Код диагноза (шифр по МКБ-10)')
+
+
+def _index_reeskp(frame):
+    return _ReferenceIndex(frame, 'Код услуги', 'код диагноза')
 
 
 # --- ФУНКЦИИ ГЕНЕРАЦИИ ПОДСКАЗОК ПО РАЗНЫМ СПРАВОЧНИКАМ ---
 
 def _get_hints_for_msmkbe(mes_code, ref_msmkbe):
     mes_code_str = str(mes_code).strip()
-    valid = ref_msmkbe[ref_msmkbe['Код медицинской услуги'] == mes_code_str]
+    valid = ref_msmkbe.rows_for_mes(mes_code_str)
     if valid.empty:
         return "<span class='no-hint'>В справочнике базовых диагнозов нет вариантов для этого МЭС.</span>"
     unique_mkb = valid['Код диагноза (шифр по МКБ-10)'].dropna().unique()
@@ -22,7 +83,7 @@ def _get_hints_for_msmkbe(mes_code, ref_msmkbe):
 
 def _get_hints_for_reeskp(mes_code, ref_reeskp):
     mes_code_str = str(mes_code).strip()
-    valid = ref_reeskp[ref_reeskp['Код услуги'] == mes_code_str]
+    valid = ref_reeskp.rows_for_mes(mes_code_str)
     if valid.empty:
         return "<span class='no-hint'>В справочнике СКП нет вариантов для этого МЭС.</span>"
     unique_mkb = valid['код диагноза'].dropna().unique()
@@ -31,7 +92,7 @@ def _get_hints_for_reeskp(mes_code, ref_reeskp):
 
 def _get_hints_for_mscrit(mes_code, ref_mscrit, search_mkbs=None):
     mes_code_str = str(mes_code).strip()
-    valid_mes = ref_mscrit[ref_mscrit['temp_mes_str'] == mes_code_str]
+    valid_mes = ref_mscrit.rows_for_mes(mes_code_str)
     
     if valid_mes.empty:
         return "<span class='no-hint'>Для этого МЭС операции в справочнике не предусмотрены.</span>"
@@ -56,6 +117,45 @@ def _get_hints_for_mscrit(mes_code, ref_mscrit, search_mkbs=None):
     return f'<details class="hint-details"><summary>💡 Показать правильные связки операций ({len(unique_combos)})</summary><div class="hint-content"><ul>{"".join(hints)}</ul></div></details>'
 
 # --- ВСПОМОГАТЕЛЬНЫЕ ФУНКЦИИ ---
+
+def _as_records(group):
+    # Сохраняем возможность вызывать проверки отдельно с DataFrame.
+    return group.to_dict('records') if isinstance(group, pd.DataFrame) else group
+
+
+def _unique_rows(rows, *columns):
+    """Аналог drop_duplicates(keep='first') для небольшой группы движений."""
+    if len(rows) < 2:
+        return rows
+    unique = {}
+    for row in rows:
+        key = tuple(None if pd.isna(row[col]) else row[col] for col in columns)
+        unique.setdefault(key, row)
+    return list(unique.values())
+
+
+def _date_columns(row):
+    col_in = next((c for c in ('Дата начала', 'Дата поступления_mov') if c in row), 'Дата поступления')
+    col_out = next((c for c in ('Дата окончания', 'Дата выбытия_mov') if c in row), 'Дата выбытия')
+    return col_in, col_out
+
+
+def _sort_movements(rows, col_in, col_out):
+    if len(rows) < 2:
+        return rows
+    if col_out in rows[0] and col_in in rows[0]:
+        # В обычной выгрузке Excel обе даты уже прочитаны как Timestamp.
+        if all(isinstance(r[col_out], pd.Timestamp) and isinstance(r[col_in], pd.Timestamp) for r in rows):
+            return sorted(rows, key=itemgetter(col_out, col_in))
+        # Строковые и пропущенные даты обрабатываем как раньше, в пределах группы.
+        keys = pd.DataFrame([(r[col_out], r[col_in]) for r in rows], columns=['out', 'in'])
+        keys['out'] = pd.to_datetime(keys['out'], dayfirst=True, errors='coerce')
+        order = keys.sort_values(['out', 'in']).index
+    else:
+        column = col_in if col_in in rows[0] else 'МЭС. Код'
+        order = pd.Series([r[column] for r in rows]).sort_values().index
+    return [rows[i] for i in order]
+
 
 def _get_doc(item):
     if isinstance(item, pd.DataFrame):
@@ -102,29 +202,16 @@ def load_and_merge_data(mov_path, disch_path, op_path):
 def check_consistent_mes_per_dept(group, ib_num):
     errors = []
     
-    unique_movs = group.drop_duplicates(subset=['МЭС. Код', 'Отделение', 'Дата поступления']).copy()
-    if unique_movs.empty:
+    group = _as_records(group)
+    unique_movs = _unique_rows(group, 'МЭС. Код', 'Отделение', 'Дата поступления')
+    if len(unique_movs) < 2:
         return errors
-
-    col_out = 'Дата выбытия'
-    if 'Дата окончания' in unique_movs.columns: col_out = 'Дата окончания'
-    elif 'Дата выбытия_mov' in unique_movs.columns: col_out = 'Дата выбытия_mov'
-        
-    col_in = 'Дата поступления'
-    if 'Дата начала' in unique_movs.columns: col_in = 'Дата начала'
-    elif 'Дата поступления_mov' in unique_movs.columns: col_in = 'Дата поступления_mov'
-
-    if col_out in unique_movs.columns and col_in in unique_movs.columns:
-        unique_movs['temp_date'] = pd.to_datetime(unique_movs[col_out], dayfirst=True, errors='coerce')
-        sorted_group = unique_movs.sort_values(by=['temp_date', col_in]).reset_index(drop=True)
-    else:
-        sorted_group = unique_movs.sort_values(by=col_in if col_in in unique_movs.columns else 'МЭС. Код').reset_index(drop=True)
+    sorted_group = _sort_movements(unique_movs, *_date_columns(group[0]))
 
     final_dept = None
     final_mes = None
     
-    for idx in range(len(sorted_group)-1, -1, -1):
-        row = sorted_group.iloc[idx]
+    for row in reversed(sorted_group):
         dept = str(row.get('Отделение', '')).strip()
         dept_lower = dept.lower()
         
@@ -139,8 +226,7 @@ def check_consistent_mes_per_dept(group, ib_num):
         wrong_moves = []
         last_error_doc = "Неизвестно"
         
-        for idx in range(len(sorted_group)):
-            row = sorted_group.iloc[idx]
+        for idx, row in enumerate(sorted_group):
             dept = str(row.get('Отделение', '')).strip()
             
             if dept == final_dept:
@@ -149,7 +235,7 @@ def check_consistent_mes_per_dept(group, ib_num):
                 if current_mes != final_mes:
                     mov_num = idx + 1 
                     wrong_moves.append(f"в <b>{mov_num}-м</b> движении (указан {current_mes})")
-                    last_error_doc = _get_doc(row) if '_get_doc' in globals() else str(row.get('Врач', 'Неизвестно')).strip()
+                    last_error_doc = _get_doc(row)
 
         if wrong_moves:
             moves_str = ", ".join(wrong_moves)
@@ -183,34 +269,19 @@ def _check_mscrit_operation_rules(op_row, mscrit_req, ib_num, canal, is_skp, mes
 
 def _check_interruption_code(group, ib_num):
     errors = []
-    if 'Код прерывания госпитализации' not in group.columns:
+    group = _as_records(group)
+    if not group or 'Код прерывания госпитализации' not in group[0]:
         return errors
-        
-    patient_type = str(group['ПУМП. Тип пациента'].iloc[0]).strip().upper() if 'ПУМП. Тип пациента' in group.columns else 'UNKNOWN'
+
+    patient_type = str(group[0].get('ПУМП. Тип пациента', 'UNKNOWN')).strip().upper()
     SPECIAL_PROJECT_MES = ['200531', '79550', '79018', '200627', '79008', '66213', '66212', '200031', '200510', '66275', '200625', '200626', '200664', '200667', '72044', '200088', '72039', '76951', '82031', '82044', '82045', '82055', '200665', '200711']
 
-    unique_movs = group.drop_duplicates(subset=['МЭС. Код', 'Код прерывания госпитализации']).copy()
-    
-    if unique_movs.empty:
-        return errors
-
-    col_out = 'Дата выбытия'
-    if 'Дата окончания' in unique_movs.columns: col_out = 'Дата окончания'
-    elif 'Дата выбытия_mov' in unique_movs.columns: col_out = 'Дата выбытия_mov'
-        
-    col_in = 'Дата поступления'
-    if 'Дата начала' in unique_movs.columns: col_in = 'Дата начала'
-    elif 'Дата поступления_mov' in unique_movs.columns: col_in = 'Дата поступления_mov'
-
-    if col_out in unique_movs.columns and col_in in unique_movs.columns:
-        unique_movs['temp_date'] = pd.to_datetime(unique_movs[col_out], dayfirst=True, errors='coerce')
-        sorted_group = unique_movs.sort_values(by=['temp_date', col_in])
-    else:
-        sorted_group = unique_movs.sort_values(by=col_in if col_in in unique_movs.columns else 'МЭС. Код')
+    unique_movs = _unique_rows(group, 'МЭС. Код', 'Код прерывания госпитализации')
+    sorted_group = _sort_movements(unique_movs, *_date_columns(group[0]))
 
     if len(sorted_group) > 1:
         for idx in range(len(sorted_group) - 1):
-            current_row = sorted_group.iloc[idx]
+            current_row = sorted_group[idx]
             code = str(current_row['Код прерывания госпитализации']).split('.')[0].strip().upper()
             row_dept = str(current_row.get('Отделение', '')).strip()
             row_doc = _get_doc(current_row)
@@ -225,7 +296,7 @@ def _check_interruption_code(group, ib_num):
 
     last_row_index = len(sorted_group) - 1
     
-    for current_idx, (_, row) in enumerate(sorted_group.iterrows()):
+    for current_idx, row in enumerate(sorted_group):
         row_dept = str(row.get('Отделение', '')).strip()
         row_doc = _get_doc(row)
         mes_code = str(row['МЭС. Код']).split('.')[0].strip()
@@ -267,12 +338,13 @@ def _check_interruption_code(group, ib_num):
                 
     return list(dict.fromkeys(errors))
 
-def _check_department_rules(group, ib_num):
+def _check_department_rules(unique_movs, ib_num):
+    if isinstance(unique_movs, pd.DataFrame):
+        unique_movs = _unique_rows(_as_records(unique_movs), 'МЭС. Код', 'Отделение')
     errors = []
     reanimation_target_codes = ['056029', '56029']
-    unique_movs = group.drop_duplicates(subset=['Отделение', 'МЭС. Код'])
-    
-    for _, row in unique_movs.iterrows():
+
+    for row in unique_movs:
         mes_code = str(row.get('МЭС. Код', '')).split('.')[0].strip()
         row_dept = str(row.get('Отделение', '')).strip()
         row_doc = _get_doc(row)
@@ -302,8 +374,8 @@ def _check_missing_operation_and_samotek(group, mscrit_match, ib_num, mes_code, 
     if str(canal).strip().lower() in ['самотек', 'самотёк', '103 поликлиника']:
         samotek_col = 'Допустимость госпитализации "самотёк"'
         samotek_val = 1
-        if samotek_col in mscrit_match.columns:
-            val = mscrit_match[samotek_col].iloc[0]
+        if samotek_col in ref_mscrit.frame.columns:
+            val = ref_mscrit.frame[samotek_col].iat[mscrit_match[0]]
             samotek_val = int(val) if pd.notna(val) else 1
             
         if samotek_val == 0:
@@ -312,17 +384,11 @@ def _check_missing_operation_and_samotek(group, mscrit_match, ib_num, mes_code, 
     if str(mes_code).strip() == '200513':
         return errors
 
-    a00_match = mscrit_match[mscrit_match['Код хирургической операции'] == 'A00.00']
-    if a00_match.empty:
-        sorted_g = group.dropna(subset=['Код прерывания госпитализации']).copy()
-        if 'Дата выбытия' in sorted_g.columns:
-            sorted_g['temp_date'] = pd.to_datetime(sorted_g['Дата выбытия'], dayfirst=True, errors='coerce')
-            sorted_g = sorted_g.sort_values(by=['temp_date', 'Дата поступления'])
-        else:
-            sorted_g = sorted_g.sort_values(by='Дата поступления')
-            
-        last_c = str(sorted_g.iloc[-1]['Код прерывания госпитализации']).split('.')[0].strip() if not sorted_g.empty else 'NAN'
-        
+    if not any(ref_mscrit.operations[pos] == 'A00.00' for pos in mscrit_match):
+        rows = [r for r in group if pd.notna(r['Код прерывания госпитализации'])]
+        sorted_g = _sort_movements(rows, 'Дата поступления', 'Дата выбытия')
+        last_c = str(sorted_g[-1]['Код прерывания госпитализации']).split('.')[0].strip() if sorted_g else 'NAN'
+
         EXEMPT_9_CODES = ['068030', '068050', '068090', '068180', '073110', '073150', '073180', '079002', '079010', '079020', '079040', '079060', '079061', '079070', '079080', '079090', '079100', '079110', '079120', '079122', '079300', '079320', '079330', '082001', '082003', '082024', '085008', '085051', '085060', '085081', '086010']
 
         if mes_code.zfill(6) in EXEMPT_9_CODES and last_c == '9':
@@ -336,14 +402,17 @@ def _check_missing_operation_and_samotek(group, mscrit_match, ib_num, mes_code, 
             
     return errors
 
-# --- НОВАЯ ФУНКЦИЯ ДЛЯ БЛОКА ОПЕРАЦИЙ ---
+# --- ПРОВЕРКА ОПЕРАЦИЙ ---
 
-def _validate_operations_and_diagnoses(group, ref_mscrit, ref_msmkbe, ref_reeskp, mes_code, mkb_code, search_mkbs, ib_num, department, canal, is_skp, has_diag_error, diag_error_msg, patient_type, doctor):
+def _validate_operations_and_diagnoses(
+    group, ref_mscrit, ref_msmkbe, ref_reeskp, mes_code, mkb_code, search_mkbs, mscrit_match,
+    ib_num, department, canal, is_skp, has_diag_error, diag_error_msg, patient_type, doctor,
+):
     errors = []
     performed_ops = []
     seen = set()
     
-    for row in group.to_dict('records'):
+    for row in group:
         op_code = str(row.get('Код_op', row.get('Код', row.get('Код операции', '')))).strip()
         op_type = str(row.get('Основная/сопутст', row.get('Основная/сопутствующая', ''))).strip()
         anesth = str(row.get('Анестезия', '')).strip()
@@ -357,38 +426,25 @@ def _validate_operations_and_diagnoses(group, ref_mscrit, ref_msmkbe, ref_reeskp
             performed_ops.append(row)
             
     if performed_ops:
-        a00_match = ref_mscrit[
-            (ref_mscrit['Код медицинской услуги'] == mes_code) & 
-            (ref_mscrit['Код диагноза'].isin(search_mkbs)) &
-            (ref_mscrit['Код хирургической операции'] == 'A00.00')
-        ]
-        
+        rules = ref_mscrit.first_operations(mscrit_match)
         valid_candidates = []
-        
-        if not a00_match.empty:
-            for row in performed_ops:
-                valid_candidates.append((row, a00_match.iloc[0]))
+
+        if 'A00.00' in rules:
+            valid_candidates = [(row, rules['A00.00']) for row in performed_ops]
         else:
             for row in performed_ops:
                 op_code = str(row.get('Код_op', row.get('Код', ''))).strip()
-                mscrit_match = ref_mscrit[
-                    (ref_mscrit['Код медицинской услуги'] == mes_code) & 
-                    (ref_mscrit['Код диагноза'].isin(search_mkbs)) &
-                    (ref_mscrit['Код хирургической операции'] == op_code)
-                ]
-                if not mscrit_match.empty:
-                    valid_candidates.append((row, mscrit_match.iloc[0]))
-                    
+                if op_code in rules:
+                    valid_candidates.append((row, rules[op_code]))
+
+            # Переходим к поиску без диагноза только когда нет ни одного точного совпадения.
             if not valid_candidates:
+                fallback = ref_mscrit.operations_for_mes(mes_code)
                 for row in performed_ops:
                     op_code = str(row.get('Код_op', row.get('Код', ''))).strip()
-                    fallback_match = ref_mscrit[
-                        (ref_mscrit['Код медицинской услуги'] == mes_code) & 
-                        (ref_mscrit['Код хирургической операции'] == op_code)
-                    ]
-                    if not fallback_match.empty:
-                        valid_candidates.append((row, fallback_match.iloc[0]))
-        
+                    if op_code in fallback:
+                        valid_candidates.append((row, fallback[op_code]))
+
         if not valid_candidates:
             op_codes_str = ", ".join(sorted(list(set([str(r.get('Код_op', r.get('Код', ''))).strip() for r in performed_ops]))))
             if has_diag_error:
@@ -414,7 +470,8 @@ def _validate_operations_and_diagnoses(group, ref_mscrit, ref_msmkbe, ref_reeskp
             perfect_match_found = False
             candidate_errors = []
             
-            for row, mscrit_req in valid_candidates:
+            for row, pos in valid_candidates:
+                mscrit_req = ref_mscrit.frame.iloc[pos]
                 op_errs = _check_mscrit_operation_rules(row, mscrit_req, ib_num, canal, is_skp, mes_code)
                 if not op_errs:
                     perfect_match_found = True
@@ -436,17 +493,10 @@ def _validate_operations_and_diagnoses(group, ref_mscrit, ref_msmkbe, ref_reeskp
                     hint_html = _get_hints_for_reeskp(mes_code, ref_reeskp) if is_skp else _get_hints_for_mscrit(mes_code, ref_mscrit)
                 error_msg += f"<div class='hint-wrapper'>{hint_html}</div>"
             errors.append(error_msg)
-        else:
-            if not is_skp:
-                mscrit_match = ref_mscrit[
-                    (ref_mscrit['Код медицинской услуги'] == mes_code) & 
-                    (ref_mscrit['Код диагноза'].isin(search_mkbs))
-                ]
-                if not mscrit_match.empty:
-                    missing_op_errors = _check_missing_operation_and_samotek(
-                        group, mscrit_match, ib_num, mes_code, mkb_code, canal, department, ref_mscrit, search_mkbs, doctor
-                    )
-                    errors.extend(missing_op_errors)
+        elif not is_skp and mscrit_match:
+            errors.extend(_check_missing_operation_and_samotek(
+                group, mscrit_match, ib_num, mes_code, mkb_code, canal, department, ref_mscrit, search_mkbs, doctor
+            ))
 
     return errors
 
@@ -455,38 +505,26 @@ def _validate_operations_and_diagnoses(group, ref_mscrit, ref_msmkbe, ref_reeskp
 def check_reanimation_logic(group, ib_num):
     errors = []
     try:
-        col_in = 'Дата поступления'
-        col_out = 'Дата выбытия'
-        
-        if 'Дата начала' in group.columns: col_in = 'Дата начала'
-        elif 'Дата поступления_mov' in group.columns: col_in = 'Дата поступления_mov'
-        
-        if 'Дата окончания' in group.columns: col_out = 'Дата окончания'
-        elif 'Дата выбытия_mov' in group.columns: col_out = 'Дата выбытия_mov'
+        group = _as_records(group)
+        if not group:
+            return errors
+        col_in, col_out = _date_columns(group[0])
 
-        if col_out not in group.columns or col_in not in group.columns:
+        if col_out not in group[0] or col_in not in group[0]:
             return [f"ИБ {ib_num}: [Реанимация] В таблицах не найдены колонки дат перевода для расчета дней."]
             
-        unique_movs = group.drop_duplicates(subset=[col_in, col_out, 'Отделение']).copy()
-        unique_movs['temp_date'] = pd.to_datetime(unique_movs[col_out], dayfirst=True, errors='coerce')
-        sorted_movs = unique_movs.sort_values(by=['temp_date', col_in])
-        last_mov_idx = sorted_movs.index[-1] if not sorted_movs.empty else None
-        
-        rean_rows = unique_movs[unique_movs['Отделение'].astype(str).str.lower().str.contains('реанимац', na=False)]
-        
-        if rean_rows.empty:
-            rean_rows = unique_movs 
+        unique_movs = _unique_rows(group, col_in, col_out, 'Отделение')
+        last_mov = _sort_movements(unique_movs, col_in, col_out)[-1]
+        rean_rows = [r for r in unique_movs if 'реанимац' in str(r['Отделение']).lower()]
 
-        for idx, row in rean_rows.iterrows():
-            mes_code = str(row.get('МЭС. Код', group['МЭС. Код'].iloc[0])).split('.')[0].strip()
+        for row in rean_rows or unique_movs:
+            mes_code = str(row.get('МЭС. Код', group[0]['МЭС. Код'])).split('.')[0].strip()
             row_dept = str(row.get('Отделение', 'Реанимации')).strip()
             row_doc = _get_doc(row)
 
-            reanimation_target_codes = ['056029', '56029', '083010', '083020', '083030', '083040', '083050', '183010', '183020', '183030', '183040', '183050', '83010', '83020', '83030', '83040', '83050']
-
-            is_last_movement = (idx == last_mov_idx)
+            is_last_movement = row is last_mov
             
-            if mes_code not in reanimation_target_codes:
+            if mes_code not in REANIMATION_CODES:
                 if is_last_movement:
                     continue
                 else:
@@ -532,69 +570,44 @@ def check_reanimation_logic(group, ib_num):
     return errors
 
 def check_nil_patient(group, ref_msmkbe, ref_mscrit, ref_mkb10):
-    errors = []
-    mes_code = str(group['МЭС. Код'].iloc[0]).split('.')[0].strip()
-    mkb_code = str(group['Диагноз. МКБ-10'].iloc[0]).strip().upper()
-    mkb_base = mkb_code.split('.')[0]
-    ib_num = group['ИБ_clean'].iloc[0]
-    department = str(group['Отделение'].iloc[0]).strip().lower()
-    doctor = _get_doc(group)
-    canal = group['Канал по ДЗМ-56'].iloc[0]
-    mes_name = str(group['МЭС. Название'].iloc[0]).lower()
-    is_skp = 'стационар кратковременного пребывания' in mes_name
-    
-    search_mkbs = [mkb_code, 'XXX.X', 'ХХХ.Х']
-    is_invalid_extension = False
-    
-    if mkb_code in ref_mkb10['Шифр'].values:
-        search_mkbs.append(mkb_base)
-    elif '.' in mkb_code and mkb_base in ref_mkb10['Шифр'].values:
-        is_invalid_extension = True
-        
-    diag_err_reason = f"расширение <b>{mkb_code}</b> не предусмотрено справочником МКБ-10 (используйте базовый <b>{mkb_base}</b>)" if is_invalid_extension else f"указанный МКБ <b>{mkb_code}</b> не подходит для МЭС <b>{mes_code}</b>"
-    
-    has_diag_error = False
-    diag_error_msg = ""
-    
-    msmkbe_match = ref_msmkbe[
-        (ref_msmkbe['Код медицинской услуги'] == mes_code) & 
-        (ref_msmkbe['Код диагноза (шифр по МКБ-10)'].isin(search_mkbs))
-    ]
-    
-    if msmkbe_match.empty:
-        has_diag_error = True
-        mes_exists = not ref_msmkbe[ref_msmkbe['Код медицинской услуги'] == mes_code].empty
-        if not mes_exists:
-            diag_error_msg = f"МЭС <b>{mes_code}</b> не найден в справочнике msmkbe"
-        else:
-            diag_error_msg = diag_err_reason
-        
-    op_errors = _validate_operations_and_diagnoses(
-        group, ref_mscrit, ref_msmkbe, None, mes_code, mkb_code, search_mkbs, 
-        ib_num, department, canal, is_skp, has_diag_error, diag_error_msg, 'НИЛ', doctor
-    )
-    errors.extend(op_errors)
-    
-    return errors
+    return _check_patient(group, ref_msmkbe, ref_mscrit, None, ref_mkb10, 'НИЛ')
+
 
 def check_standard_patient(group, ref_msmkbe, ref_mscrit, ref_reeskp, ref_mkb10, patient_type):
+    return _check_patient(group, ref_msmkbe, ref_mscrit, ref_reeskp, ref_mkb10, patient_type)
+
+
+def _check_patient(group, ref_msmkbe, ref_mscrit, ref_reeskp, ref_mkb10, patient_type):
+    # При отдельном вызове функций можно по-прежнему передавать таблицы.
+    # В main все индексы уже построены один раз для всего месяца.
+    group = _as_records(group)
+    if isinstance(ref_mscrit, pd.DataFrame):
+        ref_mscrit = _MscritIndex(ref_mscrit)
+    if isinstance(ref_msmkbe, pd.DataFrame):
+        ref_msmkbe = _index_msmkbe(ref_msmkbe)
+    if isinstance(ref_reeskp, pd.DataFrame):
+        ref_reeskp = _index_reeskp(ref_reeskp)
+    if isinstance(ref_mkb10, pd.DataFrame):
+        ref_mkb10 = set(ref_mkb10['Шифр'])
+
     errors = []
-    mes_code = str(group['МЭС. Код'].iloc[0]).split('.')[0].strip()
-    mkb_code = str(group['Диагноз. МКБ-10'].iloc[0]).strip().upper()
+    first = group[0]
+    mes_code = str(first['МЭС. Код']).split('.')[0].strip()
+    mkb_code = str(first['Диагноз. МКБ-10']).strip().upper()
     mkb_base = mkb_code.split('.')[0]
-    ib_num = group['ИБ_clean'].iloc[0]
-    canal = group['Канал по ДЗМ-56'].iloc[0]
-    mes_name = str(group['МЭС. Название'].iloc[0]).lower()
-    department = str(group['Отделение'].iloc[0]).strip().lower()
-    doctor = _get_doc(group)
+    ib_num = first['ИБ_clean']
+    department = str(first['Отделение']).strip().lower()
+    doctor = _get_doc(first)
+    canal = first['Канал по ДЗМ-56']
+    mes_name = str(first['МЭС. Название']).lower()
     is_skp = 'стационар кратковременного пребывания' in mes_name
 
     search_mkbs = [mkb_code, 'XXX.X', 'ХХХ.Х']
     is_invalid_extension = False
     
-    if mkb_code in ref_mkb10['Шифр'].values:
+    if mkb_code in ref_mkb10:
         search_mkbs.append(mkb_base)
-    elif '.' in mkb_code and mkb_base in ref_mkb10['Шифр'].values:
+    elif '.' in mkb_code and mkb_base in ref_mkb10:
         is_invalid_extension = True
         
     diag_err_reason = f"расширение <b>{mkb_code}</b> не предусмотрено справочником МКБ-10 (используйте базовый <b>{mkb_base}</b>)" if is_invalid_extension else f"указанный МКБ <b>{mkb_code}</b> не подходит для МЭС <b>{mes_code}</b>"
@@ -602,15 +615,19 @@ def check_standard_patient(group, ref_msmkbe, ref_mscrit, ref_reeskp, ref_mkb10,
     has_diag_error = False
     diag_error_msg = ""
 
-    if is_skp:
-        reeskp_match = ref_reeskp[
-            (ref_reeskp['Код услуги'] == mes_code) & 
-            (ref_reeskp['код диагноза'].isin(search_mkbs))
-        ]
-        if reeskp_match.empty:
+    mscrit_match = ref_mscrit.match(mes_code, search_mkbs)
+    if patient_type == 'НИЛ':
+        if not ref_msmkbe.match(mes_code, search_mkbs):
             has_diag_error = True
-            mes_exists = not ref_reeskp[ref_reeskp['Код услуги'] == mes_code].empty
-            
+            if mes_code not in ref_msmkbe.by_mes:
+                diag_error_msg = f"МЭС <b>{mes_code}</b> не найден в справочнике msmkbe"
+            else:
+                diag_error_msg = diag_err_reason
+    elif is_skp:
+        reeskp_match = ref_reeskp.match(mes_code, search_mkbs)
+        if not reeskp_match:
+            has_diag_error = True
+            mes_exists = mes_code in ref_reeskp.by_mes
             tag = "[СКП]" if patient_type in ['ИН', 'ИНОГОРОДНИЙ'] else "[СКП ЗЛ]"
             
             if not mes_exists:
@@ -619,24 +636,18 @@ def check_standard_patient(group, ref_msmkbe, ref_mscrit, ref_reeskp, ref_mkb10,
                 diag_error_msg = f"{tag} {diag_err_reason}"
         else:
             if patient_type in ['ИН', 'ИНОГОРОДНИЙ']:
-                priznak = reeskp_match.iloc[0]['Признак оплаты иногородним']
+                priznak = ref_reeskp.frame['Признак оплаты иногородним'].iat[reeskp_match[0]]
                 if priznak != 1:
                     errors.append(f"META::{department}::{doctor}::ИБ {ib_num}: [СКП] Ошибка признака оплаты: для иногородних он должен быть '<b>1</b>', а у вас стоит '<b>{priznak}</b>'.")
-    else:
-        mscrit_base_match = ref_mscrit[
-            (ref_mscrit['Код медицинской услуги'] == mes_code) & 
-            (ref_mscrit['Код диагноза'].isin(search_mkbs))
-        ]
-        if mscrit_base_match.empty:
-            has_diag_error = True
-            mes_exists = not ref_mscrit[ref_mscrit['Код медицинской услуги'] == mes_code].empty
-            if not mes_exists:
-                diag_error_msg = f"МЭС <b>{mes_code}</b> не найден в справочнике mscrit"
-            else:
-                diag_error_msg = f"{diag_err_reason}"
-                
+    elif not mscrit_match:
+        has_diag_error = True
+        if mes_code not in ref_mscrit.by_mes:
+            diag_error_msg = f"МЭС <b>{mes_code}</b> не найден в справочнике mscrit"
+        else:
+            diag_error_msg = diag_err_reason
+
     op_errors = _validate_operations_and_diagnoses(
-        group, ref_mscrit, ref_msmkbe, ref_reeskp, mes_code, mkb_code, search_mkbs, 
+        group, ref_mscrit, ref_msmkbe, ref_reeskp, mes_code, mkb_code, search_mkbs, mscrit_match,
         ib_num, department, canal, is_skp, has_diag_error, diag_error_msg, patient_type, doctor
     )
     errors.extend(op_errors)
@@ -679,23 +690,33 @@ def main():
         
         df_merged = load_and_merge_data(mov_file, disch_file, op_file)
         
-        ref_msmkbe = pd.read_csv(msmkbe_file, sep=';', encoding='windows-1251') 
-        ref_mscrit = pd.read_csv(mscrit_file, sep=';', encoding='windows-1251')
+        # В большом справочнике читаем только поля, участвующие в проверках.
+        mscrit_columns = {
+            'Код медицинской услуги', 'Код диагноза', 'Код хирургической операции',
+            'Код типа анестезии', 'Обязательность отметки операции как основной',
+            'Допустимость госпитализации "самотёк"',
+        }
+        ref_msmkbe = pd.read_csv(msmkbe_file, sep=';', encoding='windows-1251')
+        ref_mscrit = pd.read_csv(
+            mscrit_file, sep=';', encoding='windows-1251', usecols=lambda col: col in mscrit_columns
+        )
         ref_reeskp = pd.read_csv(reeskp_file, sep=';', encoding='windows-1251')
-        ref_mkb10 = pd.read_csv(mkb10_file, sep=';', encoding='windows-1251')
+        ref_mkb10 = pd.read_csv(mkb10_file, sep=';', encoding='windows-1251', usecols=['Шифр'])
 
         ref_msmkbe['Код медицинской услуги'] = ref_msmkbe['Код медицинской услуги'].astype(str).str.split('.').str[0].str.strip()
         ref_msmkbe['Код диагноза (шифр по МКБ-10)'] = ref_msmkbe['Код диагноза (шифр по МКБ-10)'].astype(str).str.strip().str.upper()
         
         ref_mscrit['Код медицинской услуги'] = ref_mscrit['Код медицинской услуги'].astype(str).str.split('.').str[0].str.strip()
-        ref_mscrit['temp_mes_str'] = ref_mscrit['Код медицинской услуги']
         ref_mscrit['Код диагноза'] = ref_mscrit['Код диагноза'].astype(str).str.strip().str.upper()
         ref_mscrit['Код хирургической операции'] = ref_mscrit['Код хирургической операции'].astype(str).str.strip()
         
         ref_reeskp['Код услуги'] = ref_reeskp['Код услуги'].astype(str).str.split('.').str[0].str.strip()
         ref_reeskp['код диагноза'] = ref_reeskp['код диагноза'].astype(str).str.strip().str.upper()
 
-        ref_mkb10['Шифр'] = ref_mkb10['Шифр'].astype(str).str.strip().str.upper()
+        ref_mkb10 = set(ref_mkb10['Шифр'].astype(str).str.strip().str.upper())
+        ref_msmkbe = _index_msmkbe(ref_msmkbe)
+        ref_reeskp = _index_reeskp(ref_reeskp)
+        ref_mscrit = _MscritIndex(ref_mscrit)
         
         # --- ЗАГРУЗКА КЛИНИЧЕСКИХ РЕКОМЕНДАЦИЙ ---
         recs_file = os.path.join(REF_DIR, 'recommendations.xlsx')
@@ -728,7 +749,7 @@ def main():
                 emerg_df['Код по МКБ-10'] = emerg_df['Код по МКБ-10'].astype(str).str.strip().str.upper()
                 emerg_df = emerg_df.fillna('')
                 
-                for _, r in emerg_df.iterrows():
+                for r in emerg_df.to_dict('records'):
                     m = r['Код услуги']
                     d = r['Код по МКБ-10']
                     key = f"{m}_{d}"
@@ -747,9 +768,6 @@ def main():
             print("⚠️ Файл emergency_recs.xlsx не найден в папке references. Подсказки по экстренной госпитализации будут отключены.")
 
         all_errors = []
-        criteria_set = set()
-        
-        reanimation_target_codes = ['056029', '56029', '083010', '083020', '083030', '083040', '083050', '183010', '183020', '183030', '183040', '183050', '83010', '83020', '83030', '83040', '83050']
         
         if 'Тип оплаты' in df_merged.columns:
             excluded_types = [
@@ -775,51 +793,54 @@ def main():
                 f.write("# Вписывайте сюда номера ИБ (каждый номер строго с новой строки),\n")
                 f.write("# которые невозможно исправить, чтобы скрипт их не проверял.\n")
             print(f"ℹ️ Создан пустой файл исключений '{EXCLUDE_FILE}'.")
-        grouped = df_merged.groupby('ИБ_clean')
+        cleaned_ignored = {re.sub(r'-\d{4}', '', x).strip() for x in ignored_ibs}
+        # Порядок ИБ и строк внутри ИБ тот же, что у groupby('ИБ_clean').
+        grouped = defaultdict(list)
+        for row in df_merged.to_dict('records'):
+            if pd.notna(row['ИБ_clean']):
+                grouped[row['ИБ_clean']].append(row)
+        del df_merged
         print(f"Обнаружено пациентов (ИБ): {len(grouped)}. Начинаю проверку...")
         dead_patients_dict = {}
 
-        for ib, group in grouped:
+        for ib in sorted(grouped):
+            group = grouped[ib]
             ib_str = re.sub(r'-\d{4}', '', str(ib)).strip()
-            cleaned_ignored = {re.sub(r'-\d{4}', '', x).strip() for x in ignored_ibs}
-            
             if ib_str in cleaned_ignored:
                 print(f"ℹ️ История болезни {ib} автоматически пропущена (в списке исключений)")
                 continue
                 
             debug_print(f"--- Обработка ИБ: {ib} ---")
 
-            dept_errors = _check_department_rules(group, ib)
+            unique_movements = _unique_rows(group, 'МЭС. Код', 'Отделение')
+            dept_errors = _check_department_rules(unique_movements, ib)
             if dept_errors:
                 for err in dept_errors:
                     if err.startswith("META::"):
                         _, spec_dept, spec_doc, msg = err.split("::", 3)
                         all_errors.append({'department': spec_dept, 'doctor': spec_doc, 'message': msg})
                     else:
-                        department_fallback = str(group['Отделение'].iloc[0]).strip()
-                        doc_fallback = _get_doc(group)
+                        department_fallback = str(group[0]['Отделение']).strip()
+                        doc_fallback = _get_doc(group[0])
                         all_errors.append({'department': department_fallback, 'doctor': doc_fallback, 'message': err})
                 continue 
                 
             temp_errors = []
 
-            is_dead = False
-            if 'Умер' in group.columns:
-                is_dead = str(group['Умер'].iloc[0]).strip().lower() == 'да'
-            
+            is_dead = str(group[0].get('Умер', '')).strip().lower() == 'да'
             if is_dead:
                 date_col = 'Дата выбытия'
-                if 'Дата выбытия_mov' in group.columns: 
+                if 'Дата выбытия_mov' in group[0]:
                     date_col = 'Дата выбытия_mov'
-                elif 'Дата выбытия_disch' in group.columns: 
+                elif 'Дата выбытия_disch' in group[0]:
                     date_col = 'Дата выбытия_disch'
 
-                sorted_g = group.copy()
-                if date_col in sorted_g.columns:
-                    sorted_g['temp_sort_date'] = pd.to_datetime(sorted_g[date_col], dayfirst=True, errors='coerce')
-                    sorted_g = sorted_g.sort_values(by='temp_sort_date')
-                last_mov = sorted_g.iloc[-1]
-                
+                last_mov = group[-1]
+                if len(group) > 1 and date_col in group[0]:
+                    dates = pd.Series([r[date_col] for r in group])
+                    order = pd.to_datetime(dates, dayfirst=True, errors='coerce').sort_values().index
+                    last_mov = group[order[-1]]
+
                 prer_code = str(last_mov.get('Код прерывания госпитализации', '')).split('.')[0].strip()
                 
                 if prer_code != '5':
@@ -845,37 +866,39 @@ def main():
                 except Exception as e:
                     print(f"⚠️ Ошибка парсинга даты для умершего {ib_str}: {e}")
             
-            has_rean_dept = group['Отделение'].astype(str).str.lower().str.contains('реанимац', na=False).any()
-            mes_names = " ".join(group['МЭС. Название'].astype(str).str.lower().unique())
-            has_rean_mes = any(str(mc).strip() in reanimation_target_codes for mc in group['МЭС. Код'].unique())
-            
-            if has_rean_dept or ('реанимация' in mes_names) or has_rean_mes:
+            if any(
+                'реанимац' in str(row['Отделение']).lower()
+                or 'реанимация' in str(row['МЭС. Название']).lower()
+                or str(row['МЭС. Код']).strip() in REANIMATION_CODES
+                for row in group
+            ):
                 temp_errors.extend(check_reanimation_logic(group, ib))
                 
             temp_errors.extend(_check_interruption_code(group, ib))
             temp_errors.extend(check_consistent_mes_per_dept(group, ib))
 
-            unique_movements = group.drop_duplicates(subset=['МЭС. Код', 'Отделение'])
-            
-            for _, mov_row in unique_movements.iterrows():
+            # Как и раньше, операции берём по МЭС во всех отделениях этой ИБ.
+            by_mes = defaultdict(list)
+            for row in group:
+                by_mes[row['МЭС. Код']].append(row)
+
+            for mov_row in unique_movements:
                 mes_code = str(mov_row['МЭС. Код']).strip()
-                mes_clean = mes_code.lstrip('0') if mes_code.startswith('0') else mes_code
-                is_pure_rean_mes = (mes_code in reanimation_target_codes) or (mes_clean in reanimation_target_codes)
+                target_mes = mes_code.lstrip('0')
+                is_pure_rean_mes = mes_code in REANIMATION_CODES or target_mes in REANIMATION_CODES
                 
                 department = str(mov_row['Отделение']).strip()
                 doctor = _get_doc(mov_row)
-
-                target_mes = mes_code.lstrip('0') if mes_code.startswith('0') else mes_code
 
                 if mes_code in recs_dict or target_mes in recs_dict:
                     found_mes = mes_code if mes_code in recs_dict else target_mes
                     temp_errors.append(f"META::{department}::{doctor}::ИБ {ib}: 💡 <b>Клинические рекомендации:</b> для МЭС <span class='clickable-mes' onclick='openModal(\"{found_mes}\")'>{mes_code}</span> имеются обязательные критерии. Кликните на номер МЭС для просмотра.")
 
-                sub_group = group[group['МЭС. Код'] == mov_row['МЭС. Код']]
-                canal = str(sub_group['Канал по ДЗМ-56'].iloc[0]).strip().lower() if 'Канал по ДЗМ-56' in sub_group.columns else ''
+                sub_group = by_mes[mov_row['МЭС. Код']]
+                canal = str(sub_group[0].get('Канал по ДЗМ-56', '')).strip().lower()
 
                 if canal in ['самотек', 'самотёк', '103 поликлиника']:
-                    mkb_code_full = str(sub_group['Диагноз. МКБ-10'].iloc[0]).strip().upper() if 'Диагноз. МКБ-10' in sub_group.columns else ''
+                    mkb_code_full = str(sub_group[0].get('Диагноз. МКБ-10', '')).strip().upper()
                     mkb_base = mkb_code_full.split('.')[0]
                     
                     key_full = f"{target_mes}_{mkb_code_full}"
@@ -891,13 +914,12 @@ def main():
                         temp_errors.append(f"META::{department}::{doctor}::ИБ {ib}: 💡 <b>Экстренная госпитализация:</b> Этот пациент поступил по каналу 'самотёк'. Для МЭС <span class='clickable-mes' style='background:#e67e22;' onclick='openEmergModal(\"{found_emerg_key}\")'>{mes_code}</span> и диагноза <b>{mkb_code_full}</b> есть критерии экстренности. Кликните на МЭС для просмотра.")
 
                 if not is_pure_rean_mes:
-                    patient_type = str(sub_group['ПУМП. Тип пациента'].iloc[0]).strip().upper() if 'ПУМП. Тип пациента' in sub_group.columns else 'UNKNOWN'
+                    patient_type = str(sub_group[0].get('ПУМП. Тип пациента', 'UNKNOWN')).strip().upper()
                     
                     if patient_type == 'НР':
                         mother_ib = str(ib).split('/')[0].strip()
-                        if mother_ib in grouped.groups:
-                            mother_group = grouped.get_group(mother_ib)
-                            patient_type = str(mother_group['ПУМП. Тип пациента'].iloc[0]).strip().upper()
+                        if mother_ib in grouped:
+                            patient_type = str(grouped[mother_ib][0]['ПУМП. Тип пациента']).strip().upper()
                             
                     if patient_type == 'NAN' or patient_type == '':
                         continue
@@ -923,10 +945,13 @@ def main():
                     else:
                         all_errors.append({'department': 'Неизвестно', 'doctor': 'Не указан', 'message': err})
                 else:
-                    department_fallback = str(group['Отделение'].iloc[-1]).strip()
-                    doctor_fallback = _get_doc(group.iloc[-1])
+                    department_fallback = str(group[-1]['Отделение']).strip()
+                    doctor_fallback = _get_doc(group[-1])
                     all_errors.append({'department': department_fallback, 'doctor': doctor_fallback, 'message': err})
                 
+        # Освобождаем индексы и движения до загрузки проверенных карт и сборки HTML.
+        del grouped, ref_mscrit, ref_msmkbe, ref_reeskp, ref_mkb10
+
         print("\n" + "="*50)
         print(f"ПРОВЕРКА ЗАВЕРШЕНА. НАЙДЕНО ОШИБОК И ПОДСКАЗОК: {len(all_errors)}")
         print("="*50)
@@ -952,12 +977,8 @@ def main():
                     df_clean = df_checked[actual_cols].fillna('')
 
                     if 'ИД ПУМП' in df_clean.columns:
-                        df_clean = df_clean[
-                            (df_clean['ИД ПУМП'].astype(str).str.strip() != '0') & 
-                            (df_clean['ИД ПУМП'].astype(str).str.strip() != '0.0') & 
-                            (df_clean['ИД ПУМП'].astype(str).str.strip() != 'nan') & 
-                            (df_clean['ИД ПУМП'].astype(str).str.strip() != '')
-                        ]
+                        pump_ids = df_clean['ИД ПУМП'].astype(str).str.strip()
+                        df_clean = df_clean[~pump_ids.isin(['0', '0.0', 'nan', ''])].copy()
 
                     if 'Дата окончания' in df_clean.columns:
                         def format_ru_date(val):
