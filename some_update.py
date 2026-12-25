@@ -655,6 +655,25 @@ def _check_patient(group, ref_msmkbe, ref_mscrit, ref_reeskp, ref_mkb10, patient
     return errors
 
 
+def _confirmed_rows(df_checked, actual_cols):
+    """Сохраняем старое условие КИС и отдельно учитываем явное подтверждение."""
+    df_clean = df_checked[actual_cols].fillna('')
+    if 'ИД ПУМП' not in df_clean.columns:
+        return df_clean
+
+    pump_ids = df_clean['ИД ПУМП'].astype(str).str.strip()
+    valid = ~pump_ids.isin(['0', '0.0', 'nan', ''])
+    marker = 'Подтверждено оператором'
+    if marker in df_checked.columns:
+        manual = df_checked[marker].fillna('').astype(str).str.strip().eq('Да')
+        required = ['№ МК', 'Отделение', 'Дата окончания']
+        if all(c in df_clean for c in required):
+            for col in required:
+                manual &= df_clean[col].astype(str).str.strip().ne('')
+            valid |= manual
+    return df_clean.loc[valid].copy()
+
+
 def main():
     start_time = time.time()
     INPUT_DIR = 'input_data/'
@@ -962,10 +981,14 @@ def main():
 
         checked_data = []
         try:
-            checked_files = glob.glob(os.path.join(INPUT_DIR, '*Проверенные*.xls*'))
+            preferred = os.path.join(INPUT_DIR, 'Проверенные.xlsx')
+            checked_files = [preferred] if os.path.isfile(preferred) else [
+                f for f in glob.glob(os.path.join(INPUT_DIR, '*Проверенные*.xls*'))
+                if not os.path.basename(f).startswith('~$')
+            ]
             if checked_files:
                 checked_file_path = checked_files[0]
-                df_checked = pd.read_excel(checked_file_path)
+                df_checked = pd.read_excel(checked_file_path, dtype={'№ МК': object})
 
                 df_checked.columns = df_checked.columns.str.strip()
 
@@ -974,11 +997,7 @@ def main():
                 actual_cols = [col for col in target_cols if col in df_checked.columns]
                 
                 if len(actual_cols) >= 4:
-                    df_clean = df_checked[actual_cols].fillna('')
-
-                    if 'ИД ПУМП' in df_clean.columns:
-                        pump_ids = df_clean['ИД ПУМП'].astype(str).str.strip()
-                        df_clean = df_clean[~pump_ids.isin(['0', '0.0', 'nan', ''])].copy()
+                    df_clean = _confirmed_rows(df_checked, actual_cols)
 
                     if 'Дата окончания' in df_clean.columns:
                         def format_ru_date(val):
@@ -1015,7 +1034,8 @@ def main():
 
                     checked_data = valid_checked_records
 
-                    print(f"✅ Успешно загружено проверенных карт (ИД ПУМП > 0): {len(checked_data)}")
+                    source = 'КИС или оператор' if 'Подтверждено оператором' in df_checked else 'ИД ПУМП > 0'
+                    print(f"✅ Успешно загружено проверенных карт ({source}): {len(checked_data)}")
                 else:
                     print(f"⚠️ В файле {checked_file_path} не найдены нужные колонки.")
             else:

@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="ru"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:;">
+<title>Картотека · Визуальный прототип</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:light;--type:'Segoe UI Variable Text','Segoe UI',sans-serif;--display:'Segoe UI Variable Display','Segoe UI',sans-serif;--numeral:'Bahnschrift','Segoe UI',sans-serif}
+body,html{width:100%;height:100%;margin:0}body{font:15px/1.35 var(--type);font-variant-numeric:tabular-nums;background:#dce1ea;overflow:hidden}
+body:before{content:'';position:fixed;inset:0;background:linear-gradient(115deg,#e1e6ed,#d1d9e5 100%);pointer-events:none}
+body:has(.night):not(.pair):before{background:linear-gradient(116deg,#3b4658,#232b38)}
+button,input,select{font:inherit;color:inherit;margin:0;padding:0;letter-spacing:inherit}button{user-select:none;display:inline-flex;align-items:center;justify-content:center;flex:none;gap:8px;white-space:nowrap;cursor:pointer;background:transparent;border:none;transition:background .12s,color .12s}
+button:focus-visible,select:focus-visible{outline:2px solid var(--blue,#3566ef);outline-offset:2px}button:hover{background:var(--hover)}button:active{filter:brightness(.92)}
+svg{flex:none;display:block}button:disabled{cursor:default;filter:none}h1,h2,h3,p{margin:0}h1,h2,h3{font-family:var(--display);font-weight:630;line-height:1.18}
+strong,b{font-weight:625}h2{font-size:24px;letter-spacing:-.6px}
+#display{position:absolute;inset:0 0 82px;display:grid;place-items:center}
+body.shot #display{bottom:0}body.shot #toolbar,body.shot #watermark{display:none}
+#frame{position:absolute;display:flex;align-items:center;gap:38px;transform-origin:center}
+.window{
+--bg:#fff;--paper:#f4f6fb;--hover:#e9edf5;--line:#dde2eb;--edge:#a8b5c8;--ink:#17243a;--sub:#506078;--muted:#5a6980;
+--blue:#194ed7;--primary:#1f51d6;--primary-hover:#143eb8;--focus:#2c59ed;--wash:#e6edff;--first:#f0f4ff;--on:#fff;--green:#107658;--greenbg:#d6f5e9;--orange:#eb5b31;--warn:#92390c;--warnbg:#fff0df;--danger:#b23329;--redbg:#ffedea;
+flex:none;position:relative;display:flex;flex-direction:column;background:var(--bg);color:var(--ink);border-radius:11px;overflow:hidden;isolation:isolate;
+box-shadow:0 0 0 1px #19263f20,0 3px 7px #141f3810,0 16px 38px -12px #17294b3f,0 35px 70px -32px #07193924;
+}
+.window.night{color-scheme:dark;--bg:#1c2330;--paper:#171d28;--hover:#303a50;--ink:#f2f5fc;--sub:#c0ccdf;--muted:#abb8cd;--line:#374152;--edge:#5f7087;--blue:#99baff;--primary:#91b3fe;--primary-hover:#afcaff;--focus:#90b3fe;--on:#101f3c;--wash:#283e66;--first:#25334c;--green:#64d5af;--greenbg:#193a34;--warn:#ffd497;--warnbg:#402c1a;--danger:#ffac9e;--redbg:#512c2c}
+.wide{width:968px;height:606px}
+.row,.titlebar,.brand,.controls,.nav,.toolbar,.foot,.meta,.person,.formHead,.status,.select fieldset,.notice,.link,.profile,.inline,.smallTitle,.actionbar,.stack,.chip,.choose,.heroTop,.context{display:flex;align-items:center}
+.flex{flex:1;min-width:0}.space{justify-content:space-between}.sep{height:16px;width:1px;background:var(--line);margin:0 12px}.titlebar{height:64px;flex:none;border-bottom:1px solid var(--line);padding-left:24px}
+.brand{font-family:var(--display);font-size:20px;letter-spacing:-.65px;font-weight:690;gap:10px;white-space:nowrap;line-height:1.2}
+.mark{width:31px;height:32px}
+.nav{gap:23px;margin-left:44px;height:100%}.nav button{height:100%;border-radius:0;color:var(--sub);font-weight:540;gap:8px;font-size:14.5px;position:relative;padding:0 4px}
+.nav button:hover{background:none;color:var(--blue)}.nav button.active{color:var(--blue);font-weight:655}.nav button.active:after{content:'';position:absolute;inset:auto 0 -1px;height:3px;background:var(--blue)}
+.controls{align-self:flex-start;height:39px;margin-left:10px}.controls button{width:42px;height:100%;border-radius:0;color:var(--sub)}.controls button:last-child:hover{background:#c13028;color:#fff}.titlebar .controls{align-self:center;height:100%;margin-left:16px;border-left:1px solid var(--line);padding-left:5px}.titlebar .controls button{width:39px}.controls .small-square{width:10px;height:10px;border:1px solid currentColor;border-radius:1px}
+.miniToggle{height:36px;width:36px;border-radius:6px;color:var(--sub)}
+.person{border-radius:6px;gap:9px;height:41px;font-size:14px;font-weight:580;padding:0 7px;}
+.person svg{color:var(--sub)}.initial{display:inline-grid;place-items:center;width:30px;height:30px;background:var(--wash);color:var(--blue);font-size:12px;border-radius:50%;font-weight:680;letter-spacing:.1px}
+.work{display:grid;grid-template-columns:349px 1fr;min-height:0;flex:1}
+.entry,.draft{display:flex;flex-direction:column;min-width:0;min-height:0}
+.entry{background:var(--paper);border-right:1px solid var(--line);padding:26px 26px 22px}
+.formHead{height:32px;gap:11px}.entry .formHead{margin-bottom:20px}
+.field{display:flex;flex-direction:column;gap:7px;min-width:0}
+.field+.field{margin-top:16px}
+.label{font-size:13px;font-weight:580;color:var(--sub);line-height:18px}
+.ctrl{width:100%;position:relative;display:flex;align-items:center;justify-content:flex-start;background:var(--bg);color:var(--ink);border:1px solid var(--edge);border-radius:6px;height:44px;gap:10px;padding:0 12px;font-size:15px;font-weight:490;white-space:nowrap}
+.ctrl:hover{border-color:var(--sub);background:var(--bg)}
+.ctrl>svg{color:var(--muted)}
+.ctrl .tip{margin-left:auto;font-size:13px;color:var(--muted);font-weight:430}.arr{margin-left:auto;display:inline-flex;color:var(--sub)}.tip+.arr{margin-left:0}
+.input{background:var(--bg);border:2px solid var(--focus);box-shadow:0 0 0 3px color-mix(in srgb,var(--focus) 9%,transparent);height:55px;display:flex;align-items:center;padding:0 6px 0 13px;border-radius:6px;gap:4px;position:relative}
+.numerals{font-family:var(--numeral);font-weight:485;font-feature-settings:"tnum" 1;letter-spacing:.16px}
+.bigNumber{font-size:25px;line-height:1;letter-spacing:.4px;padding-top:4px;white-space:nowrap}
+.caret{width:2px;height:26px;background:var(--blue);margin-left:-2px}
+.icon{display:inline-grid;place-items:center;width:32px;height:32px;color:var(--muted);border-radius:5px}
+.icon:hover{background:var(--hover);color:var(--ink)}.kill:hover{color:var(--danger);background:var(--redbg)}
+.add,.go,.flat{height:44px;font-size:15px;border-radius:6px;font-weight:610;justify-content:center;gap:9px;padding:0 17px}
+.add{margin-top:13px;background:var(--wash);color:var(--blue);border:1px solid color-mix(in srgb,var(--blue) 23%,transparent)}
+.add:hover{background:color-mix(in srgb,var(--blue) 9%,var(--wash))}
+kbd{font:12px/1 var(--type);font-weight:570;display:inline-flex;justify-content:center;align-items:center;gap:5px;padding:3px 6px 4px;color:inherit;background:color-mix(in srgb,var(--bg) 60%,transparent);border:1px solid color-mix(in srgb,currentColor 24%,transparent);border-bottom-width:2px;border-radius:4px}
+.add kbd{margin-left:7px}
+.go{background:var(--primary);color:var(--on);height:46px;padding:0 21px;gap:10px}.go:hover{background:var(--primary-hover)}
+.flat{background:var(--bg);border:1px solid var(--edge)}
+.link{color:var(--muted);font-size:13.5px;font-weight:500;gap:7px;border-radius:6px;min-height:32px;padding:0 8px}
+.link:hover{color:var(--ink)}.stat{display:grid;grid-template-columns:1fr 1.12fr;padding-top:16px;border-top:1px solid var(--line);margin-top:auto}
+.stat div+div{padding-left:22px;border-left:1px solid var(--line)}
+.stat span{display:block;color:var(--muted);font-size:13px;font-weight:470}
+.stat b{display:block;font:555 24px/1.22 var(--numeral);padding-top:4px;letter-spacing:-.3px}
+.draft{padding:26px 26px 22px}
+.count{font-size:14px;font-weight:650;line-height:24px;height:24px;min-width:26px;text-align:center;padding:0 7px;border-radius:5px;background:var(--wash);color:var(--blue)}
+.grid{margin-top:18px;font-size:14px;min-height:0}
+.line{display:grid;align-items:center;grid-template-columns:155px 1fr 114px 35px;border-bottom:1px solid var(--line);height:48px;padding:0 6px 0 13px}
+.line>span{min-width:0}.error .line.recent{background:var(--redbg);box-shadow:inset 3px 0 var(--danger)}.line.thead{color:var(--muted);font-size:13px;line-height:1.2;font-weight:555;height:34px;background:var(--paper);border-top:1px solid var(--line)}
+.line.recent{background:var(--first);box-shadow:inset 3px 0 var(--focus)}
+.line:not(.thead):hover{background:var(--first)}.line .numerals{font-size:16.5px;line-height:1;padding-top:3px}
+.line .date{color:var(--sub);font-size:14px}
+.line .icon{justify-self:end}
+.line .x{opacity:.9}.line .x:hover{color:var(--danger);background:var(--redbg)}
+.actionbar{margin-top:auto;gap:10px;justify-content:space-between}.meta{gap:7px;color:var(--muted);font-size:13px}
+.foot{height:40px;padding:0 25px;flex:none;border-top:1px solid var(--line);background:var(--bg);gap:8px;font-size:13px;color:var(--muted);font-weight:440}
+.network{display:inline-flex;gap:8px;align-items:center;color:var(--green);font-weight:540}
+.network.down{color:var(--warn)}.foot .sep{margin:0 6px}.recordfile{display:inline-flex;align-items:center;gap:7px}
+.foot .link{margin:0 -6px 0 0;font-size:13px}
+.error .input{border-color:var(--danger);box-shadow:0 0 0 3px var(--redbg)}
+.error .caret{background:var(--danger)}
+.errText{font-size:13px;line-height:1.45;color:var(--danger);gap:7px;display:flex;align-items:start;margin-top:8px}
+.errText svg{margin-top:2px}
+.error .stat{padding-top:10px}.error .add{margin-top:7px}.error .errText{margin-top:6px}.error .add{cursor:default;background:var(--line);color:var(--muted);border-color:transparent}.notice{gap:8px;border-radius:5px;padding:9px 12px;font-size:13px;font-weight:520;background:var(--warnbg);color:var(--warn);line-height:1.45}
+.offline .actionbar{gap:14px}.offline .actionbar .notice{max-width:322px}.offline .go{color:var(--muted);background:var(--paper);border:1px solid var(--edge);cursor:default}
+.empty .input .bigNumber{font-size:17px;color:var(--muted);letter-spacing:0;font:400 16px var(--type);padding:0 0 0 3px}
+.empty .add{background:var(--hover);color:var(--muted);border-color:var(--line)}
+.empty .caret{order:-1}.blank{flex:1;display:grid;align-content:center;justify-items:center;gap:8px;padding-bottom:38px;text-align:center}
+.blank .badge{height:68px;width:68px;display:grid;place-items:center;border-radius:50%;color:var(--green);background:var(--greenbg);margin-bottom:10px}
+.blank h3{font-size:22px;letter-spacing:-.4px}.blank p{font-size:14px;color:var(--sub);line-height:1.55}.blank .link{color:var(--blue);font-size:14px;margin-top:6px}
+
+
+.smallTitle{height:48px;flex:none;border-bottom:1px solid var(--line);padding-left:17px}
+.smallTitle .brand{font-size:17px;gap:8px;letter-spacing:-.4px}.smallTitle .mark{width:24px;height:26px}
+.smallTitle .controls{align-self:center;height:100%;margin-left:7px}.smallTitle .controls button{width:35px}
+.narrow .context{display:grid;grid-template-columns:135px 1fr}.narrow .context .field{gap:4px}.narrow .context .field+.field{margin:0}.narrow .context .field .label{font-size:12.5px}.narrow .context .field button{justify-content:flex-start;flex:none;height:38px}.narrow .context .field svg{width:16px}.context .field .ctrl .arr{margin-left:auto}.smallTitle .pinned{background:var(--wash);color:var(--blue);margin-right:5px}
+.narrow{width:374px;height:604px}.narrow .smallBody{padding:9px 18px 14px;min-height:0;flex:1;display:flex;flex-direction:column}
+.narrow .person{margin-left:-5px;height:34px}.narrow .person .initial{width:25px;height:25px;font-size:11px}.narrow .link{margin-right:0;padding:0 2px 0 7px}
+.context{margin-top:12px;gap:8px}.context button{background:var(--bg);border:1px solid var(--edge);height:40px;padding:0 10px;border-radius:6px;gap:7px;font-size:13.5px;font-weight:525}.context button:last-child{flex:1;justify-content:start;padding:0 9px}
+.context button>svg,.context button>.arr{color:var(--muted)}
+.pinfield{display:flex;gap:9px;align-items:end;margin-top:12px}.pinfield .field{flex:1;gap:5px}
+.pinfield .input{height:47px}.pinfield .bigNumber{font-size:22px}.pinfield .go{width:48px;height:47px;padding:0}
+.smallDraft{margin-top:13px}.smallDraft .formHead{gap:8px;margin-bottom:5px}.smallDraft h3,.rack h3{font-size:18px;font-weight:640;letter-spacing:-.3px}.smallDraft .count,.rack .count{height:21px;line-height:20px;min-width:22px;font-size:13px;border-radius:4px}
+.srow{height:34px;border-bottom:1px solid var(--line);padding:0 4px;display:flex;align-items:center;gap:13px}
+.srow:hover{background:var(--first)}.srow.recent{background:var(--first);box-shadow:inset 3px 0 var(--focus);border-top:1px solid var(--line)}
+.ord{width:23px;text-align:right;font-size:12px;font-weight:500;color:var(--muted)}
+.srow .numerals{font-size:16px;letter-spacing:.25px;line-height:1;padding-top:3px}
+.srow .x:hover{color:var(--danger);background:var(--redbg)}
+.narrow .smallBody>.go{margin-top:auto;height:44px}
+.narrow .foot{background:var(--paper);height:37px;padding:0 18px;gap:6px;font-size:12.5px}.foot b{font-weight:620;color:var(--ink)}.narrow .foot svg{width:15px}
+.strip{width:873px;--blue:#006a59;--primary:#006857;--primary-hover:#025143;--wash:#d8f1e9;--focus:#00846c;--paper:#f0f5f3;--line:#d5e0dc;--edge:#a3b6b0;--ink:#172e2b;--sub:#435e59;--muted:#546863;--first:#e6f4f1}
+.strip.night{--ink:#e7f2ef;--sub:#c0d8d1;--muted:#adc3be;--wash:#1e463c;--focus:#77d6b7;--primary:#84e2c6;--primary-hover:#aaf3e0;--blue:#8debc9;--bg:#162622;--paper:#111d1b;--line:#324942;--edge:#668980;--on:#142821;--first:#223e37;--hover:#27463f}
+.strip .smallTitle{height:52px;padding-left:22px}.strip .smallTitle .person{height:35px}
+.strip .mark path:nth-child(3){fill:#03806a}.strip .mark path:nth-child(1){fill:#99dcc6}.strip .titlebar{border-color:transparent}.strip .smallTitle .sep{margin:0 16px}
+.barinput{display:grid;grid-template-columns:162px 204px 1fr 132px;gap:12px;align-items:end;padding:18px 23px 20px}
+.barinput .field+.field{margin:0}.barinput .input,.barinput .ctrl,.barinput .go{height:45px}
+.barinput .bigNumber{font-size:21px}.barinput .ctrl{gap:8px;font-size:14px}.barinput .field{gap:6px}
+.rack{display:flex;flex-direction:column;padding:11px 23px 18px;gap:7px;background:var(--paper);border-block:1px solid var(--line)}
+.rack .formHead{gap:8px}.tokens{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.chip{background:var(--bg);border:1px solid var(--line);border-radius:5px;justify-content:space-between;padding:0 5px 0 15px;height:39px}
+.chip:first-child{box-shadow:inset 3px 0 var(--focus);background:var(--first);border-color:var(--edge)}
+.chip .numerals{padding-top:3px;font-size:16px}.chip .icon{height:29px;width:29px}
+.barfoot{display:flex;align-items:center;padding:14px 23px;gap:6px;font-size:13px;color:var(--muted)}.barfoot b{color:var(--ink);font-size:15px}.barfoot .go{height:43px}
+.history{display:flex;flex-direction:column;flex:1;padding:17px 26px 0}
+.history>.row:first-child{margin-bottom:15px}.filters{display:grid;grid-template-columns:1.28fr 1fr 1.18fr 1.12fr;gap:12px;margin-bottom:17px}
+.filters .ctrl{height:40px;font-size:14px}.filters .ctrl:first-child{color:var(--muted);font-weight:420}
+.logrow{display:grid;height:37px;align-items:center;padding:0 13px;border-bottom:1px solid var(--line);grid-template-columns:1.01fr 1.32fr .99fr 1.14fr 1.1fr 30px;font-size:14px}
+.logrow:not(.loghead):hover{background:var(--first)}.logrow .numerals{font-size:15.5px;padding-top:3px}.logrow>:last-child{justify-self:end}
+.logrow.loghead{height:34px;color:var(--sub);font-size:13px;font-weight:555;background:var(--paper);border-top:1px solid var(--line)}.logrow .date{color:var(--sub)}
+.logrow .inline{gap:6px}.logrow .clock{font-weight:560}.logrow>:last-child{grid-column:6}.logrow.loghead>.inline{grid-column:5;justify-self:start}
+.paging{display:flex;align-items:center;margin-top:auto;height:51px;gap:14px;font-size:13.5px;color:var(--muted)}.paging .icon{border:1px solid var(--line)}
+.paging .icon:disabled{opacity:.52}
+.login{width:708px;height:462px;display:grid;grid-template-columns:302px 1fr}
+.hero{background:#e6edfe;position:relative;overflow:hidden;padding:32px 28px 25px;display:flex;flex-direction:column;color:#182a53}
+.hero .brand{font-size:24px;letter-spacing:-.65px}.hero .brand .mark{width:36px;height:37px}
+.hero .subtitle{font-size:15px;margin-top:7px;color:#42547f;font-weight:460}
+.hero .network{margin-top:auto;color:#1b6455;font-size:13px;font-weight:550}
+.hero .art{position:absolute;width:304px;top:104px;left:-1px;height:auto;pointer-events:none}
+.night .hero{background:#16233e;color:#f5f7ff}.night .hero .subtitle{color:#c6d6f8}.night .hero .network{color:var(--green)}
+.pick{padding:57px 31px 24px;position:relative}
+.pick .controls{position:absolute;right:0;top:0}
+.pick h2{font-size:26px;letter-spacing:-.55px;margin-bottom:22px}
+.choose{width:100%;height:62px;border-bottom:1px solid var(--line);font-size:16.5px;font-weight:545;padding:0 12px 0 9px;gap:15px;justify-content:start}
+.choose .initial{border-radius:6px;width:36px;height:36px;font-size:13px;font-weight:660}
+.choose.picked{box-shadow:inset 0 0 0 1.5px var(--blue);border-bottom-color:transparent;border-radius:6px;background:var(--first)}
+.choose:hover{background:var(--first);border-radius:6px}
+.choose>svg{color:var(--muted);margin-left:auto}
+.choose.picked>svg{color:var(--blue)}
+.choose:last-child{border-bottom-color:transparent}
+.choose .i0{background:#d6e3ff;color:#184ab6}.choose .i1{background:#f9e3da;color:#8f3823}.choose .i2{background:#dcefe9;color:#1a6352}.choose .i3{background:#e9e3f7;color:#614490}.choose .i4{background:#f6ebd0;color:#74551d}
+#toolbar{z-index:10;position:fixed;bottom:15px;left:50%;transform:translateX(-50%);background:#121c2c;color:#fff;display:flex;align-items:center;border:1px solid #ffffff22;box-shadow:0 5px 15px #17294b26;padding:7px;border-radius:13px;gap:6px;justify-content:center;max-width:calc(100vw - 12px);width:max-content}
+#toolbar button,#toolbar select{height:36px;padding:0 10px;border:0;border-radius:6px;background-color:#263244;cursor:pointer;color:#f0f4fc;font-size:14px;font-weight:520;display:inline-flex;align-items:center}
+#toolbar button:hover,#toolbar select:hover{background-color:#3a4659}
+#toolbar select{min-width:205px;width:218px;padding-right:2px}
+#toolbar .legend{white-space:nowrap;display:flex;align-items:center;gap:6px;padding:0 9px;color:#d0dced;font-size:13px;line-height:1.25}
+#toolbar .legend b{font-weight:640;color:#fff}
+#toolbar button:focus-visible,#toolbar select:focus-visible{outline:2px solid #a7c7ff}
+@media (max-width:740px){#toolbar .legend{display:none}#toolbar{bottom:8px;gap:4px;padding:5px}#toolbar select{min-width:0;width:180px;font-size:13px}#toolbar button{padding:0 8px}#toolbar .themetxt{display:none}}
+@media (max-width:360px){#toolbar select{width:148px}#toolbar button{padding:0 5px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+
+</style></head><body>
+<main id="display" aria-label="Визуальный макет окна"><div id="frame"></div></main>
+<nav id="toolbar" aria-label="Просмотр макетов"></nav>
+<script>
+// Визуальный прототип. Какое расположение ввода и черновика удобнее рядом с КИС?
+// ?variant=A — два столбца, B — узкое окно, C — горизонтальное окно. Все примеры вымышлены.
+const symbols={"ChevronDown":"<path d=\"m6 9 6 6 6-6\" />","Minus":"<path d=\"M5 12h14\" />","X":"<path d=\"M18 6 6 18\" /><path d=\"m6 6 12 12\" />","FilePenLine":"<path d=\"M14.364 13.634a2 2 0 0 0-.506.854l-.837 2.87a.5.5 0 0 0 .62.62l2.87-.837a2 2 0 0 0 .854-.506l4.013-4.009a1 1 0 0 0-3.004-3.004z\" /><path d=\"M14.487 7.858A1 1 0 0 1 14 7V2\" /><path d=\"M20 19.645V20a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l2.516 2.516\" /><path d=\"M8 18h1\" />","History":"<path d=\"M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8\" /><path d=\"M3 3v5h5\" /><path d=\"M12 7v5l4 2\" />","PanelRight":"<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" /><path d=\"M15 3v18\" />","Unplug":"<path d=\"m19 5 3-3\" /><path d=\"m2 22 3-3\" /><path d=\"M6.3 20.3a2.4 2.4 0 0 0 3.4 0L12 18l-6-6-2.3 2.3a2.4 2.4 0 0 0 0 3.4Z\" /><path d=\"M7.5 13.5 10 11\" /><path d=\"M10.5 16.5 13 14\" /><path d=\"m12 6 6 6 2.3-2.3a2.4 2.4 0 0 0 0-3.4l-2.6-2.6a2.4 2.4 0 0 0-3.4 0Z\" />","FolderCheck":"<path d=\"M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z\" /><path d=\"m9 13 2 2 4-4\" />","CalendarDays":"<path d=\"M8 2v4\" /><path d=\"M16 2v4\" /><rect width=\"18\" height=\"18\" x=\"3\" y=\"4\" rx=\"2\" /><path d=\"M3 10h18\" /><path d=\"M8 14h.01\" /><path d=\"M12 14h.01\" /><path d=\"M16 14h.01\" /><path d=\"M8 18h.01\" /><path d=\"M12 18h.01\" /><path d=\"M16 18h.01\" />","Hospital":"<path d=\"M12 7v4\" /><path d=\"M14 21v-3a2 2 0 0 0-4 0v3\" /><path d=\"M14 9h-4\" /><path d=\"M18 11h2a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2h2\" /><path d=\"M18 21V5a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v16\" />","CornerDownLeft":"<path d=\"M20 4v7a4 4 0 0 1-4 4H4\" /><path d=\"m9 10-5 5 5 5\" />","Plus":"<path d=\"M5 12h14\" /><path d=\"M12 5v14\" />","Check":"<path d=\"M20 6 9 17l-5-5\" />","CircleAlert":"<circle cx=\"12\" cy=\"12\" r=\"10\" /><line x1=\"12\" x2=\"12\" y1=\"8\" y2=\"12\" /><line x1=\"12\" x2=\"12.01\" y1=\"16\" y2=\"16\" />","Trash2":"<path d=\"M10 11v6\" /><path d=\"M14 11v6\" /><path d=\"M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6\" /><path d=\"M3 6h18\" /><path d=\"M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2\" />","CheckCheck":"<path d=\"M18 6 7 17l-5-5\" /><path d=\"m22 10-7.5 7.5L13 16\" />","ArrowRight":"<path d=\"M5 12h14\" /><path d=\"m12 5 7 7-7 7\" />","RefreshCw":"<path d=\"M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8\" /><path d=\"M21 3v5h-5\" /><path d=\"M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16\" /><path d=\"M8 16H3v5\" />","HardDrive":"<path d=\"M10 16h.01\" /><path d=\"M2.212 11.577a2 2 0 0 0-.212.896V18a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-5.527a2 2 0 0 0-.212-.896L18.55 5.11A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z\" /><path d=\"M21.946 12.013H2.054\" /><path d=\"M6 16h.01\" />","Pin":"<path d=\"M12 17v5\" /><path d=\"M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z\" />","Maximize2":"<path d=\"M15 3h6v6\" /><path d=\"m21 3-7 7\" /><path d=\"m3 21 7-7\" /><path d=\"M9 21H3v-6\" />","ChevronRight":"<path d=\"m9 18 6-6-6-6\" />","Search":"<path d=\"m21 21-4.34-4.34\" /><circle cx=\"11\" cy=\"11\" r=\"8\" />","ArrowDown":"<path d=\"M12 5v14\" /><path d=\"m19 12-7 7-7-7\" />","Ellipsis":"<circle cx=\"12\" cy=\"12\" r=\"1\" /><circle cx=\"19\" cy=\"12\" r=\"1\" /><circle cx=\"5\" cy=\"12\" r=\"1\" />","ChevronLeft":"<path d=\"m15 18-6-6 6-6\" />","Sun":"<circle cx=\"12\" cy=\"12\" r=\"4\" /><path d=\"M12 2v2\" /><path d=\"M12 20v2\" /><path d=\"m4.93 4.93 1.41 1.41\" /><path d=\"m17.66 17.66 1.41 1.41\" /><path d=\"M2 12h2\" /><path d=\"M20 12h2\" /><path d=\"m6.34 17.66-1.41 1.41\" /><path d=\"m19.07 4.93-1.41 1.41\" />","Moon":"<path d=\"M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401\" />","ArrowLeft":"<path d=\"m12 19-7-7 7-7\" /><path d=\"M19 12H5\" />"};
+const svg=(name,size=18,sw=1.75)=>'<svg width="'+size+'" height="'+size+'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="'+sw+'" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+symbols[name]+'</svg>';
+const mark='<svg class="mark" viewBox="0 0 36 36" fill="none" aria-hidden="true"><path d="M4 5q0-2 2-2h10l2-2h9q2 0 2 2v12H4Z" fill="#93b3fb" transform="rotate(7 17 10)"/><path d="M5 10q0-2 2-2h13l2-2h10q2 0 2 2v13H5Z" fill="#ff8043" transform="rotate(6 18 13)"/><path fill="#214fe1" d="M1 14a3 3 0 0 1 3-3h25a3 3 0 0 1 3 3v16a3 3 0 0 1-3 3H4a3 3 0 0 1-3-3Z"/><path d="m10 22 4.3 4.3L23 17.6" stroke="white" stroke-width="3.1" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const brand='<div class="brand">'+mark+'Картотека</div>';
+const arrow='<span class="arr">'+svg('ChevronDown',16)+'</span>';
+const people=['Иванова И. И.','Кузнецова М. С.','Петрова А. А.','Сидорова Е. В.','Смирнова О. Н.'];
+const initials=['ИИ','КМ','ПА','СЕ','СО'];
+let person=0;
+const numbers=['084721-26-Х','084719-26-Х','084712-26-Х','084708-26-Х','084704-26-Х','084699-26-Х'];
+const entries=[
+['084688-26-Х','Хирургическое',0,'10:31'],['084671-26-Х','Хирургическое',0,'10:31'],['063592-26-Т','Терапевтическое',2,'10:23'],['063580-26-Т','Терапевтическое',2,'10:23'],['081471-26-Н','Неврологическое',4,'10:17'],['081464-26-Н','Неврологическое',4,'10:17'],['058204-26-К','Кардиологическое',3,'10:08'],['065331-26-ТР','Травматологическое',1,'09:56']];
+function icon(sym,title,where='',cls='icon',size=17){return '<button class="'+cls+'" title="'+title+'" aria-label="'+title+'" '+(where?'data-to="'+where+'"':'')+'>'+svg(sym,size)+'</button>'}
+function controls(max=true){return '<div class="controls">'+icon('Minus','Свернуть','','',15)+(max?'<button aria-label="Развернуть"><span class="small-square"></span></button>':'')+icon('X','Закрыть','','',15)+'</div>'}
+function profile(){return '<button class="person" data-to="D" title="Сменить оператора"><span class="initial">'+initials[person]+'</span>'+people[person]+svg('ChevronDown',15)+'</button>'}
+function head(history=false){return '<header class="titlebar">'+brand+'<nav class="nav"><button data-to="A" class="'+(history?'':'active')+'">'+svg('FilePenLine',18)+'Ввод карт</button><button data-to="E" class="'+(history?'active':'')+'">'+svg('History',18)+'История</button></nav><div class="flex"></div>'+icon('PanelRight','Компактный режим','B','miniToggle',18)+'<span class="sep"></span>'+profile()+controls()+'</header>'}
+function network(down=false){return '<span class="network '+(down?'down':'')+'">'+svg(down?'Unplug':'FolderCheck',17,1.9)+(down?'Нет связи с общей папкой':'Сетевая папка доступна')+'</span>'}
+function foot(down=false){return '<footer class="foot">'+network(down)+'<span class="sep"></span><span class="recordfile">Проверенные.xlsx</span><div class="flex"></div><span>25 декабря 2026</span></footer>'}
+function selectField(type,short=false){const day=type==='day';return '<div class="field"><div class="label">'+(day?'Дата выписки':'Отделение')+'</div><button class="ctrl">'+svg(day?'CalendarDays':'Hospital',18)+(day?(short?'24.12.2026':'24 декабря 2026')+(short?'':'<span class="tip">Вчера</span>'):'Хирургическое')+arrow+'</button></div>'}
+function input(flags=''){return '<div class="field"><div class="label">Номер карты</div><div class="input"><span class="bigNumber numerals">'+(flags==='empty'?'Введите номер карты':flags==='error'?'084721-26-Х':'084728-26-Х')+'</span><span class="caret"></span><span class="flex"></span>'+(flags==='empty'?'':icon('X','Очистить номер','','icon',17))+'</div></div>'}
+const enter='<kbd>Enter '+svg('CornerDownLeft',13,1.9)+'</kbd>';
+const add='<button class="add">'+svg('Plus',18,2)+'Добавить в черновик'+enter+'</button>';
+const confirmButton='<button class="go" data-to="H">'+svg('Check',20,2.2)+'Подтвердить 6 карт</button>';
+function entry(f){return '<section class="entry"><div class="formHead"><h2>Новая запись</h2></div>'+selectField('day')+selectField('unit')+input(f)+(f==='error'?'<div class="errText">'+svg('CircleAlert',16)+'<div>Карта уже есть в черновике.</div></div>':'')+add+'<div class="stat"><div><span>Сегодня</span><b>'+(f==='empty'?'48':'42')+'</b></div><div><span>За декабрь</span><b>'+(f==='empty'?'1 130':'1 124')+'</b></div></div></section>'}
+function item(n,i){return '<div class="line '+(i===0?'recent':'')+'"><span class="numerals">'+n+'</span><span>Хирургическое</span><span class="date">24.12.2026</span>'+icon('X','Убрать из черновика','','icon x',16)+'</div>'}
+function draft(f){
+const title='<div class="formHead"><h2>Черновик</h2><span class="count">'+(f==='empty'?'0':'6')+'</span><div class="flex"></div>'+(f==='empty'?'':'<button class="link kill">'+svg('Trash2',16)+'Очистить</button>')+'</div>';
+if(f==='empty')return '<section class="draft">'+title+'<div class="blank"><div class="badge">'+svg('CheckCheck',35,1.9)+'</div><h3>В журнал добавлено 6 карт</h3><p>Хирургическое отделение · 24 декабря<br>Проверенные.xlsx · 10:34</p><button class="link" data-to="E">Открыть историю '+svg('ArrowRight',16)+'</button></div></section>';
+return '<section class="draft">'+title+'<div class="grid"><div class="line thead"><span>Номер карты</span><span>Отделение</span><span>Дата выписки</span></div>'+numbers.map(item).join('')+'</div><div class="actionbar">'+(f==='offline'?'<div class="notice">'+svg('Unplug',21)+'<div>6 карт сохранены на компьютере.<br>Запись в общую папку не удалась.</div></div><button class="flat" data-to="A">'+svg('RefreshCw',16)+'Повторить</button>':'<div class="meta">'+svg('HardDrive',16)+'Черновик сохранён на ПК</div>'+confirmButton)+'</div></section>'}
+function VariantA(f=''){return '<section class="window wide '+f+'">'+head()+'<div class="work">'+entry(f)+draft(f)+'</div>'+foot(f==='offline')+'</section>'}
+function VariantB(){
+return '<section class="window narrow"><header class="smallTitle">'+brand+'<div class="flex"></div>'+icon('Pin','Поверх других окон','','icon pinned',15)+icon('Maximize2','Полный режим','A','icon',16)+controls(false)+'</header><div class="smallBody"><div class="row space">'+profile()+'<button class="link" data-to="E">'+svg('History',16)+'История</button></div><div class="context">'+selectField('day',true)+selectField('unit')+'</div><div class="pinfield">'+input()+'<button class="go" title="Добавить в черновик" aria-label="Добавить в черновик">'+svg('Plus',25,2)+'</button></div><div class="smallDraft"><div class="formHead"><h3>Черновик</h3><span class="count">6</span><div class="flex"></div><span class="meta">'+svg('HardDrive',15)+'На этом ПК</span></div>'+numbers.map((n,i)=>'<div class="srow '+(i===0?'recent':'')+'"><span class="ord">'+(6-i)+'</span><span class="numerals">'+n+'</span><span class="flex"></span>'+icon('X','Убрать из черновика','','icon x',16)+'</div>').join('')+'</div>'+confirmButton+'</div><footer class="foot">'+network()+'<div class="flex"></div>Сегодня <b>42</b></footer></section>'}
+function VariantC(){
+return '<section class="window strip"><header class="smallTitle">'+brand+'<span class="sep"></span>'+profile()+'<div class="flex"></div><button class="link" data-to="E">'+svg('History',17)+'История</button><span class="sep"></span>'+icon('Pin','Поверх других окон','','icon pinned',16)+icon('Maximize2','Полный режим','A','icon',16)+controls(false)+'</header><div class="barinput">'+selectField('day',true)+selectField('unit')+input()+'<button class="go">'+svg('Plus',18,2)+'Добавить</button></div><div class="rack"><div class="formHead"><h3>Черновик</h3><span class="count">6</span><div class="flex"></div><div class="meta">'+svg('HardDrive',15)+'Сохранён на ПК</div></div><div class="tokens">'+numbers.map(n=>'<div class="chip"><span class="numerals">'+n+'</span>'+icon('X','Убрать из черновика','','icon x',15)+'</div>').join('')+'</div></div><footer class="barfoot">'+network()+'<span class="sep"></span>Сегодня <b>42</b><span class="sep"></span>За декабрь <b>1 124</b><div class="flex"></div>'+confirmButton+'</footer></section>'}
+
+
+function operators(){
+return '<section class="window login"><div class="hero">'+brand+'<div class="subtitle">Журнал проверки карт</div><svg class="art" viewBox="0 0 304 294" xmlns="http://www.w3.org/2000/svg" fill="none" aria-hidden="true"><defs><linearGradient id="front" x1="0.03" y1="0.02" x2="0.73" y2="0.98"><stop stop-color="#4879ff"/><stop offset="0.58" stop-color="#2454e8"/><stop offset="1" stop-color="#113ac4"/></linearGradient><linearGradient id="rear" x1=".2" y1="0" x2=".8" y2=".75"><stop stop-color="#97b9ff"/><stop offset="1" stop-color="#476dde"/></linearGradient><linearGradient id="paper" x1=".15" y1=".1" x2=".3" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="#c5d5fe"/></linearGradient><linearGradient id="index" x1=".2" y1="0" x2=".7" y2=".9"><stop stop-color="#ffac68"/><stop offset=".46" stop-color="#ff713c"/><stop offset="1" stop-color="#df4625"/></linearGradient><filter id="soft" x="-60%" y="-70%" width="230%" height="250%"><feGaussianBlur stdDeviation="10"/></filter><filter id="shade" x="-35%" y="-35%" width="180%" height="190%"><feGaussianBlur stdDeviation="3"/></filter><pattern id="dots" width="12" height="12" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r=".72" fill="#789ae4"/></pattern><path id="tab" d="M0 21Q0 13 8 13H101C109 13 109 1 116 1H167Q175 1 175 9V130Q175 139 166 139H9Q0 139 0 130Z"/><path id="card" d="M0 20Q0 11 9 11H166Q175 11 175 20V125Q175 134 166 134H9Q0 134 0 125Z"/></defs><path fill="url(#dots)" opacity=".55" d="M15 36h274v232H15z"/><g fill="#234698" filter="url(#soft)" opacity=".28"><path d="M47 207 128 177 268 216 179 267Z"/></g><g transform="matrix(.95 .325 -.23 .91 99 3)"><use href="#tab" fill="#2b57b8" transform="translate(2 2)"/><use href="#tab" fill="url(#rear)" stroke="#aac4ff" stroke-width="1.5"/><path stroke="#dbecff" stroke-width="2.5" stroke-linecap="round" d="M123 12h38"/></g><g transform="matrix(.96 .307 -.21 .95 83 21)"><use href="#card" fill="#3e5a9e" opacity=".8" filter="url(#shade)" transform="translate(2 -2)"/><use href="#card" fill="#c6d6fc" transform="translate(1 2)"/><use href="#card" fill="url(#paper)" stroke="#fff"/><path stroke="#8da8e8" stroke-linecap="round" stroke-width="3" d="M16 23h37m7 0h15"/></g><g transform="matrix(.96 .28 -.18 .98 70 44)"><use href="#tab" fill="#5f669a" filter="url(#shade)" opacity=".45" transform="translate(3 -3)"/><use href="#tab" fill="#c84c2a" transform="translate(1 2)"/><use href="#tab" fill="url(#index)" stroke="#ffab70" stroke-width="1.2"/><path stroke="white" opacity=".85" stroke-linecap="round" stroke-width="2.5" d="M123 11h37"/></g><g transform="matrix(.98 .25 -.18 .98 60 59)"><use href="#card" fill="#314780" filter="url(#shade)" opacity=".3" transform="translate(3 -3)"/><use href="#card" fill="#a8bdf3" transform="translate(1 2)"/><use href="#card" fill="url(#paper)" stroke="#fff"/><path stroke="#a9bfee" stroke-linecap="round" stroke-width="2.6" d="M15 23h25m7 0h48"/></g><g transform="matrix(1 .235 -.12 1 47 82)"><use href="#card" fill="#233985" filter="url(#shade)" opacity=".29" transform="translate(4 -4)"/><use href="#card" fill="#163dbf" transform="translate(2 3)"/><use href="#card" fill="url(#front)" stroke="#7195ff" stroke-width="1.4"/><path stroke="#85a6ff" stroke-width="1" opacity=".48" d="M11 16h151q8 0 8 8v97q0 8-8 8H12q-7 0-7-8V24q0-8 6-8Z"/><path d="m60 72 19 18 37-41" stroke="#032da6" stroke-width="12" stroke-linejoin="round" stroke-linecap="round" opacity=".62" transform="translate(1 3)"/><path d="m60 72 19 18 37-41" stroke="white" stroke-width="11" stroke-linejoin="round" stroke-linecap="round"/></g></svg>'+network()+'</div><div class="pick">'+controls(false)+'<h2>Выберите оператора</h2>'+people.map((p,i)=>'<button data-op="'+i+'" data-to="A" class="choose '+(i===person?'picked':'')+'"><span class="initial i'+i+'">'+initials[i]+'</span>'+p+svg(i===person?'ArrowRight':'ChevronRight',18)+'</button>').join('')+'</div></section>'}
+function log(){
+return '<section class="window wide">'+head(true)+'<div class="history"><div class="row space"><h2>История проверок</h2><button class="link">'+svg('RefreshCw',15)+'Обновлено в 10:34</button></div><div class="filters"><button class="ctrl">'+svg('Search',18)+'Найти по номеру</button><button class="ctrl">'+svg('CalendarDays',17)+'24.12.2026'+arrow+'</button><button class="ctrl">Все отделения'+arrow+'</button><button class="ctrl">Все операторы'+arrow+'</button></div><div class="logrow loghead"><span>Номер карты</span><span>Отделение</span><span>Дата выписки</span><span>Оператор</span><span class="inline">Проверено '+svg('ArrowDown',14)+'</span></div>'+entries.map(r=>'<div class="logrow"><span class="numerals">'+r[0]+'</span><span>'+r[1]+'</span><span class="date">24.12.2026</span><span>'+people[r[2]]+'</span><span class="date">25.12 <span class="clock">· '+r[3]+'</span></span>'+icon('Ellipsis','Действия с записью','','icon',18)+'</div>').join('')+'<div class="paging"><span>1–8 из 177 карт</span><div class="flex"></div><span>Страница 1 из 23</span><button aria-label="Предыдущая страница" class="icon" disabled>'+svg('ChevronLeft',15)+'</button>'+icon('ChevronRight','Следующая страница','','icon',15)+'</div></div>'+foot()+'</section>'
+}
+const params=new URLSearchParams(location.search);
+const keys=['A','B','C','D','E','F','G','H'];
+const titles=['Два столбца','Узкая панель','Лента','Выбор оператора','История','Повторный ввод','Без сети','После записи'];
+let variant=keys.includes(params.get('variant'))?params.get('variant'):'A',dark=params.get('theme')==='dark',pair=params.has('pair');
+const frame=document.getElementById('frame'),toolbar=document.getElementById('toolbar');
+function fit(){
+const space=document.getElementById('display');
+const scale=Math.min(1,(space.clientWidth-16)/frame.offsetWidth,(space.clientHeight-12)/frame.offsetHeight);
+frame.style.transform='scale('+scale+')';
+}
+function display(v,write=true){
+variant=v;
+const t=keys.indexOf(v);
+const render=[()=>VariantA(),VariantB,VariantC,operators,log,()=>VariantA('error'),()=>VariantA('offline'),()=>VariantA('empty')][t];
+document.body.classList.toggle('pair',pair);
+frame.innerHTML=render()+(pair?render():'');
+frame.querySelectorAll('.window').forEach((el,i)=>el.classList.toggle('night',pair?i===1:dark));
+document.title='Макет '+v+' · '+titles[t]+' · Картотека';
+if(!toolbar.children.length)toolbar.innerHTML='<span class="legend"><b>Макет</b> · Без записи в файл</span>'+icon('ChevronLeft','Предыдущий макет','prev','',17)+'<select id="scene" aria-label="Вариант интерфейса">'+titles.map((s,i)=>'<option value="'+keys[i]+'">'+keys[i]+' · '+s+'</option>').join('')+'</select>'+icon('ChevronRight','Следующий макет','next','',17)+'<button data-to="theme" id="theme" aria-label="Сменить тему"></button>';
+document.getElementById('scene').value=v;
+document.getElementById('theme').innerHTML=svg(dark?'Sun':'Moon',17)+'<span class="themetxt">'+(dark?'Светлая':'Тёмная')+'</span>';
+if(write){const url=new URL(location.href);url.searchParams.set('variant',v);url.searchParams.set('theme',dark?'dark':'light');url.searchParams.delete('pair');try{history.replaceState(null,'',url.href)}catch(e){}}
+fit()
+}
+function cycle(dir){pair=false;display(keys[(keys.indexOf(variant)+dir+keys.length)%keys.length])}
+document.addEventListener('keydown',e=>{if(e.altKey||e.ctrlKey||e.metaKey||e.target.closest('input,textarea,select,[contenteditable=true]'))return;
+if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();cycle(e.key==='ArrowLeft'?-1:1)}});
+toolbar.addEventListener('change',e=>{if(e.target.id==='scene'){pair=false;display(e.target.value)}});
+document.addEventListener('click',e=>{const b=e.target.closest('[data-to]');if(!b)return;
+if(b.hasAttribute('data-op'))person=Number(b.dataset.op);
+const target=b.dataset.to;pair=false;
+if(target==='prev'||target==='next')return cycle(target==='next'?1:-1);
+if(target==='theme'){dark=!dark;display(variant);return}
+display(target);});
+window.addEventListener('resize',fit);
+if(params.has('shot'))document.body.classList.add('shot');
+display(variant,false);
+
+</script>
+<!--
+ISC License
+
+Copyright (c) 2026 Lucide Icons and Contributors
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+===
+
+The following Lucide icons are derived from the Feather project:
+
+airplay, alert-circle, alert-octagon, alert-triangle, aperture, arrow-down-circle, arrow-down-left, arrow-down-right, arrow-down, arrow-left-circle, arrow-left, arrow-right-circle, arrow-right, arrow-up-circle, arrow-up-left, arrow-up-right, arrow-up, at-sign, calendar, cast, check, chevron-down, chevron-left, chevron-right, chevron-up, chevrons-down, chevrons-left, chevrons-right, chevrons-up, circle, clipboard, clock, code, columns, command, compass, corner-down-left, corner-down-right, corner-left-down, corner-left-up, corner-right-down, corner-right-up, corner-up-left, corner-up-right, crosshair, database, divide-circle, divide-square, dollar-sign, download, external-link, feather, frown, hash, headphones, help-circle, info, italic, key, layout, life-buoy, link-2, link, loader, lock, log-in, log-out, maximize, meh, minimize, minimize-2, minus-circle, minus-square, minus, monitor, moon, more-horizontal, more-vertical, move, music, navigation-2, navigation, octagon, pause-circle, percent, plus-circle, plus-square, plus, power, radio, rss, search, server, share, shopping-bag, sidebar, smartphone, smile, square, table-2, tablet, target, terminal, trash-2, trash, triangle, tv, type, upload, x-circle, x-octagon, x-square, x, zoom-in, zoom-out
+
+The MIT License (MIT) (for the icons listed above)
+
+Copyright (c) 2013-present Cole Bemis
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+-->
+</body></html>

@@ -1,0 +1,47 @@
+@font-face{font-family:Geologica;font-weight:100 900;font-display:swap;src:url('/font.ttf') format("truetype")}
+:root{--night:url("/night.jpg");--dusk:url("/dusk.jpg")}
+.shell{display:block;padding:0;min-height:100vh}
+.stage,.stage:has(.short),.stage:has(.welcome){width:100%;margin:auto}
+#frame{height:max(540px,100dvh);border-radius:0;box-shadow:none}
+.loading{padding:42px}
+.brand small{font-size:11px;letter-spacing:0;font-weight:450;padding:3px 5px;background:#fff2c9;color:#754800;border-radius:4px}
+.window .fold,.slimHead .window button{color:var(--ink);background:var(--desk)}
+.slimHead .window [data-do=unfold]{display:inline-flex}
+header{padding-right:21px}
+.location,.topTools,.shortDept,.checkHead>div:last-child{min-width:0}
+.topTools,.window,.paperIcon,.userChip,.shortContext .userChip{flex:none}
+.location h1,.shortDept span,.userChip b,.person span,.checkHead h2{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.location span,.location>svg{flex:none}
+.location h1{margin-right:12px}
+.dept{height:auto;min-height:45px;padding-block:8px;white-space:normal;overflow-wrap:anywhere;line-height:1.28}
+.dept span{min-width:0}
+.sideList{min-height:0;max-height:calc(100% - var(--top) - 116px);display:flex;flex-direction:column}
+.sideList .departments{overflow:auto;min-height:0;flex:1}
+.landscape{min-height:100px}
+.landscape:before{background-size:cover;background-position:67% 55%}
+#pop .departments,#pop.operator .people{max-height:min(350px,60dvh);overflow:auto}
+#pop .departments{max-height:calc(100dvh - 250px)}
+#pop .person{min-height:42px}
+#pop.operator .people{grid-auto-rows:minmax(43px,1fr)}
+.greetBody .people{max-height:calc(100dvh - 195px);overflow:auto;padding:2px}
+.greetBody{max-width:90%}
+.primary{min-width:0}
+.railFilter{flex:none}
+.userChip span{min-width:0}
+.day:disabled{opacity:.42;cursor:default}
+.day:disabled:hover{background:none}
+#frame[inert]{cursor:wait}
+#frame[inert] .primary{opacity:.68}
+[hidden]{display:none!important}
+@media(max-height:705px){
+ .dept{min-height:41px}
+ .sideList{max-height:calc(100% - var(--top) - 102px)}
+ .landscape{min-height:92px}
+}
+@media(max-width:682px){
+ .greetBody .people{max-height:calc(78dvh - 98px)}
+ .cover .brand{gap:4px;font-size:17px}
+ .cover{padding:0 12px}
+ .greetBody h1{font-size:22px}
+}
+@media(max-width:355px){.cover .brand small{font-size:9px}}
