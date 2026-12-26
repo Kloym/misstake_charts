@@ -11,11 +11,13 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from operator_app.journal import JournalError, confirm, load_settings
+from operator_app.journal import JournalError, confirm, load_settings, review, own_rows, change_own
+from operator_app.profile import Profiles
 
 
 def base_dir():
@@ -25,9 +27,10 @@ def base_dir():
 def resources():
     ui = (Path(sys._MEIPASS) / "operator_app" if getattr(sys, "frozen", False)
           else Path(__file__).resolve().parent) / "ui"
-    parts = [(ui / name).read_text("utf-8") for name in ("connect.js", "elements.js", "view.js")]
+    parts = [(ui / name).read_text("utf-8") for name in (
+        "connect.js", "elements.js", "dialogs.js", "entry.js", "drafts.js", "sent.js", "review.js", "view.js")]
     script = "(async () => {\n'use strict';\n" + "\n".join(parts) + "\n})().catch(() => {document.getElementById('frame').textContent='Не удалось открыть сеанс. Перезапустите программу.'})"
-    css = "\n".join((ui / f).read_text("utf-8") for f in ("style.css", "responsive.css", "desktop.css"))
+    css = "\n".join((ui / f).read_text("utf-8") for f in ("style.css", "responsive.css", "desktop.css", "safety.css"))
     assets = {
         "/": ("text/html; charset=utf-8", (ui / "index.html").read_bytes()),
         "/app.js": ("text/javascript; charset=utf-8", script.encode()),
@@ -78,11 +81,12 @@ class Handler(BaseHTTPRequestHandler):
                 or self.headers.get("Origin") != "http://" + self.server.host
                 or not hmac.compare_digest(self.headers.get("X-Session", "").encode(), self.server.token.encode())):
             return self.send(403)
-        if self.path not in ("/start", "/confirm", "/size"):
+        if self.path not in ("/start", "/review", "/confirm", "/cancel", "/size",
+                             "/resume", "/drafts", "/mine", "/correct", "/delete"):
             return self.send(404)
         try:
             n = int(self.headers.get("Content-Length", "-1"))
-            if not 0 < n <= 1024 * 1024 or self.headers.get_content_type() != "application/json":
+            if not 0 < n <= 8 * 1024 * 1024 or self.headers.get_content_type() != "application/json":
                 return self.send(400)
             data = json.loads(self.rfile.read(n))
             if not isinstance(data, dict):
@@ -99,8 +103,39 @@ class Handler(BaseHTTPRequestHandler):
             ok = window is not None and isinstance(narrow, bool) and window.resize(narrow)
             return self.send(200, {"resized": ok})
         try:
-            result = confirm(settings, data.get("operator"), data.get("department"),
-                             data.get("day"), data.get("cards"))
+            operator = data.get("operator")
+            profiles = self.server.profiles
+            # В окне подтверждается именно показанный набор. Он не передаётся повторно.
+            with self.server.batch_lock:
+                if self.path == "/resume":
+                    result = profiles.resume(operator)
+                elif self.path == "/drafts":
+                    result = profiles.save(operator, data.get("revision"), data.get("state"))
+                elif self.path == "/mine":
+                    result = {"rows": own_rows(settings, profiles, operator)}
+                elif self.path in ("/correct", "/delete"):
+                    replacement = data.get("replacement") if self.path == "/correct" else None
+                    if data.get("confirmed") is not True or (self.path == "/correct" and not replacement):
+                        raise JournalError("Подтвердите изменение записи.")
+                    result = change_own(settings, profiles, operator, data.get("id"), replacement=replacement)
+                elif self.path == "/review":
+                    self.server.pending = None
+                    batch = (data.get("operator"), data.get("department"), data.get("day"), data.get("cards"))
+                    report = review(settings, *batch)
+                    ticket = secrets.token_urlsafe(18)
+                    self.server.pending = (ticket, time.monotonic(), batch, report)
+                    result = {"ticket": ticket, **report}
+                else:
+                    pending = self.server.pending
+                    if not pending or pending[0] != data.get("ticket"):
+                        raise JournalError("Сначала проверьте список карт.")
+                    self.server.pending = None
+                    if self.path == "/cancel":
+                        result = {"cancelled": True}
+                    elif time.monotonic() - pending[1] > 300:
+                        raise JournalError("После сверки прошло больше пяти минут. Проверьте список ещё раз.")
+                    else:
+                        result = confirm(settings, *pending[2], reviewed=pending[3], profiles=profiles)
         except JournalError as exc:
             return self.send(409, {"error": str(exc)})
         except Exception:
@@ -119,10 +154,13 @@ class WindowServer(ThreadingHTTPServer):
 
 
 @contextmanager
-def serve(settings, window=None):
+def serve(settings, window=None, profile_root=None):
     with WindowServer(("127.0.0.1", 0), Handler) as server:
         server.assets = resources()
         server.settings = settings
+        server.profiles = Profiles(settings, profile_root)
+        server.batch_lock = threading.Lock()
+        server.pending = None
         server.window = window
         server.host = "127.0.0.1:" + str(server.server_port)
         server.token = secrets.token_urlsafe(32)
@@ -211,17 +249,22 @@ def main():
     try:
         settings = load_settings(base_dir() / "settings.json")
         window = AppWindow()
-        with serve(settings, window) as url:
-            if not args.check:
-                open_window(url, window)
-            else:
-                # Проба из упакованного EXE никогда не касается рабочей книги.
-                from operator_app.journal import Settings, read_journal
-                with tempfile.TemporaryDirectory() as temp:
-                    sample = Settings(True, Path(temp) / "check.xlsx", {"Тест": ("Отделение",)})
-                    confirm(sample, "Тест", "Отделение", "2020-01-01", ["000123"])
-                    if read_journal(sample.path)[0][0] != "000123":
+        if args.check:
+            from operator_app.journal import Settings, read_journal
+            with tempfile.TemporaryDirectory() as temp:
+                sample = Settings(True, Path(temp) / "check.xlsx", {"Тест": ("Отделение",)})
+                with serve(sample, profile_root=temp):
+                    storage = Profiles(sample, temp)
+                    confirm(sample, "Тест", "Отделение", "2020-01-01", ["0123-20/1"], profiles=storage)
+                    own = own_rows(sample, storage, "Тест")
+                    if len(own) != 1 or own[0]["number"] != "0123-20/1":
                         return 1
+                    change_own(sample, storage, "Тест", own[0]["id"])
+                    if read_journal(sample.path):
+                        return 1
+            return 0
+        with serve(settings, window) as url:
+            open_window(url, window)
         return 0
     except Exception as exc:
         msg = str(exc) if isinstance(exc, JournalError) else "Ошибка запуска программы. Проверьте локальные файлы и разрешения."

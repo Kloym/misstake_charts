@@ -1,0 +1,110 @@
+/* Номер карты */
+.mineBtn {border-radius:8px;color:var(--brand);padding:9px 10px;font-weight:440}
+.mineBtn:hover,.draftFooter button:hover,.inputMode:hover {background:var(--hover);color:var(--brand)}
+.slimHead .window {gap:7px}
+.entryHead,.parts,.draftFooter,.restoreLine,.minePages,.mineSearch {display:flex;align-items:center}
+.entryHead {gap:9px;margin:-3px 0 10px}
+.field .entryHead label {flex:1;margin:0}
+.modeText {font-size:13px;color:var(--muted)}
+.entryHead .inputMode {width:31px;height:29px;color:var(--brand);background:var(--desk)}
+.parts {flex:1;min-width:0;gap:6px}
+.field .parts label,.suffixBtn,.mineSearch,.changeLabel input,.dateSetting input {
+ border:1px solid #d5d4dc;border-radius:10px;height:46px;background:#fff;margin:0;position:relative
+}
+.field .parts label {min-width:0;padding:16px 11px 1px;flex:1}
+.field .parts label:nth-child(2) {flex:0 0 59px}
+.field .parts span {position:absolute;top:3px;left:11px;font-size:11px;color:var(--muted);letter-spacing:0;font-weight:390}
+.field .parts input {display:block;width:100%;height:100%;font-size:17px;font-weight:445;letter-spacing:.02em;font-variant-numeric:tabular-nums}
+.parts input::placeholder {color:transparent}
+.field .parts label:focus-within,.mineSearch:focus-within,.dateSetting input:focus,.changeLabel input:focus {
+ border-color:var(--focus);box-shadow:0 0 0 3px var(--hover)
+}
+.suffixBtn {justify-content:space-between;padding:0 10px;min-width:81px;color:var(--brand);background:var(--hover);border-color:transparent}
+.suffixBtn strong {font-size:16px;font-weight:520}
+.suffixBtn:hover {background:var(--selected)}
+.suffixChoices {display:grid;gap:6px}
+.suffixChoices button {white-space:normal;text-align:left;justify-content:start;padding:12px;gap:14px;border-radius:10px}
+.suffixChoices strong {min-width:40px;font-size:17px;font-weight:530}
+.suffixChoices button span {flex:1}
+.suffixChoices .picked {background:var(--selected);color:var(--brand)}
+.suffixChoices button:hover,.restoreLine button:first-child:hover {background:var(--hover)}
+.draftFooter {flex:none;justify-content:space-between;border-top:1px solid var(--line);padding-top:7px}
+.draftFooter button {font-size:13px;color:var(--brand);gap:6px;padding:7px;border-radius:8px}
+.draftFooter .localState {color:var(--muted);padding-left:2px}
+.draftFooter .moveText {padding-right:2px}
+.draftFooter .unsaved {color:#963226}
+.short .entryHead {margin-bottom:6px}
+.short .parts label,.short .suffixBtn {height:43px}
+.short .parts label {padding:15px 8px 0}
+.short .parts label span {left:8px}
+.short .parts label:nth-child(2) {flex-basis:47px}
+.short .suffixBtn {min-width:67px;padding-inline:7px;gap:4px}
+.short .suffixBtn strong {font-size:14px}
+.short .draftFooter {padding-top:2px}
+.short .draftFooter button {font-size:12px}
+/* Окна выбора и подтверждения */
+#details {width:min(465px,calc(100vw - 24px))}
+#details.roomy {width:min(668px,calc(100vw - 24px))}
+.dialogContent {min-height:0;overflow:auto;overscroll-behavior:contain;padding:4px;overflow-wrap:anywhere;line-height:1.45}
+.sheetDialog .reviewTitle,.sheetDialog .reviewButtons {flex:none}
+.sheetDialog .primary.danger {background:#9e342b}
+.sheetDialog .primary.danger:hover {background:#87281f}
+.explain {color:var(--muted);font-size:14px}
+.explain:not(:last-child) {margin-bottom:11px}
+.explain:not(:first-child) {margin-top:10px}
+.dialogError {background:#ffefeb;color:#913429;padding:10px 12px;border-radius:10px;font-size:13px}
+.restoreLine {gap:6px;border-top:1px solid var(--line);padding:4px 0}
+.restoreLine button:first-child {white-space:normal;text-align:left;justify-content:space-between;padding:10px;flex:1;border-radius:9px}
+.restoreLine p {color:var(--muted);font-size:13px;margin-top:3px}
+.restoreLine strong,.dialogContent strong {font-weight:525}
+.restoreLine .icon:hover,.bin:hover {color:#973226;background:#fff2ee}
+.metaGroups {margin:14px 0 16px;padding:0;border:0;display:grid;gap:4px;min-width:0;max-height:33vh;overflow:auto}
+.metaGroups legend,.dateSetting,.changeLabel {font-weight:490;font-size:14px;padding:0;display:block}
+.metaGroups legend {margin-bottom:6px}
+.metaGroups label {display:flex;align-items:center;gap:10px;padding:10px;border-radius:8px;cursor:pointer}
+.metaGroups label:hover {background:var(--desk)}
+.metaGroups label:has(input:checked) {background:var(--selected);color:var(--brand);font-weight:470}
+.metaGroups input {width:16px;height:16px;flex:none;margin:0;accent-color:var(--brand)}
+.metaGroups label:has(input:focus-visible) {outline:2px solid var(--focus);outline-offset:-2px}
+.metaGroups span {display:flex;align-items:center;gap:8px}
+.metaGroups svg {flex:none}
+.dateSetting input,.changeLabel input {display:block;width:100%;color:var(--ink);font-weight:400;padding:0 12px;margin:6px 0 0}
+.compareRow {display:grid;gap:2px;background:var(--desk);padding:12px;border-radius:10px;margin-bottom:8px}
+.compareRow+.compareRow {background:var(--hover);color:var(--brand)}
+.compareRow b {font-weight:545;font-size:19px;overflow-wrap:anywhere}
+.compareRow small {color:var(--muted);font-size:13px}
+/* Личные записи */
+.mineResult {background:var(--selected);color:var(--brand);border-radius:8px;margin-bottom:12px;padding:8px 11px}
+.mineSearch {padding:0 12px;gap:9px;margin-bottom:10px;color:var(--muted)}
+.mineLine {display:grid;grid-template-columns:1fr 1fr 32px 32px;gap:8px;align-items:center;padding:11px 0;border-bottom:1px solid var(--line)}
+.mineLine strong {font-size:16px}
+.mineLine small {display:block;font-size:12px;color:var(--muted);margin-top:1px}
+.minePages {margin-top:8px}
+.minePages:has(button[hidden]) {display:none}
+.minePages span {flex:1;color:var(--muted);font-size:13px}
+@media(min-width:896px) and (max-width:1120px){
+ .inputLine:has(.parts) .add {width:46px;flex:none}
+ .inputLine:has(.parts) .add span {display:none}
+ .mineBtn {font-size:13px;padding:8px 4px}
+}
+@media(max-height:705px){
+ .draftFooter {padding-top:4px}
+ .draftFooter button {padding-block:5px}
+ .entryHead {margin-bottom:6px}
+}
+@media(max-width:525px){
+ .mineLine {grid-template-columns:1fr 32px 32px;gap:3px}
+ .mineLine>div:nth-child(2) {grid-column:1/-1;grid-row:2;font-size:13px;color:var(--muted)}
+ .mineLine>div:nth-child(2) small {display:inline;margin-left:6px}
+ .sheetDialog .reviewTitle h2 {font-size:17px}
+ .sheetDialog .reviewButtons {gap:7px}
+ .suffixChoices button {padding:9px}
+}
+@media(max-width:370px){
+ .short .modeText,.short .moveText svg {display:none}
+ .short .inputLine,.short .parts {gap:4px}
+ .short .parts label:nth-child(2) {flex-basis:40px}
+ .short .inputLine .add {width:36px}
+ .short .inputLine .icon {width:24px}
+ .short .draftFooter button {font-size:11px}
+}

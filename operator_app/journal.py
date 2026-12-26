@@ -214,7 +214,7 @@ def save_atomic(book, path):
                 pass
 
 
-def confirm(settings: Settings, operator, department, discharge, cards, *, timeout=45):
+def _validate(settings, operator, department, discharge, cards):
     if (not isinstance(operator, str) or operator not in settings.staff
             or department not in settings.staff[operator]):
         raise JournalError("Выберите оператора и одно из закреплённых за ним отделений.")
@@ -227,6 +227,49 @@ def confirm(settings: Settings, operator, department, discharge, cards, *, timeo
     if not isinstance(cards, list) or not cards:
         raise JournalError("В черновике нет карт.")
     numbers = [card_number(x) for x in cards]
+    return day, numbers
+
+
+def _check_rows(rows, day, numbers, department):
+    """Возвращаем только сведения о введённых номерах, без данных других сотрудников."""
+    by_day = {}
+    for saved, group, dt, _, _ in rows:
+        key = number_key(saved)
+        if dt == day:
+            by_day.setdefault(key, set()).add(group)
+    details = []
+    for num in numbers:
+        key = number_key(num)
+        if key in by_day:
+            if by_day[key] == {department}:
+                details.append({"state": "skip", "note": "Уже в книге за эту дату. Повтор пропустим."})
+            else:
+                details.append({"state": "stop", "note": "Уже записана за эту дату в другом отделении."})
+            continue
+        by_day[key] = {department}
+        details.append({"state": "ok", "note": ""})
+    return {"details": details}
+
+
+def review(settings: Settings, operator, department, discharge, cards, *, timeout=45):
+    day, numbers = _validate(settings, operator, department, discharge, cards)
+    path = settings.path
+    try:
+        path.stat()
+    except FileNotFoundError:
+        rows = []
+    except OSError as exc:
+        raise JournalError("Не удалось проверить книгу. Черновик остался в окне.") from exc
+    else:
+        with locked(path, timeout):
+            book, rows = _read(path)
+            book.close()
+    return _check_rows(rows, day, numbers, department)
+
+
+def confirm(settings: Settings, operator, department, discharge, cards, *, timeout=45,
+            reviewed=None, profiles=None):
+    day, numbers = _validate(settings, operator, department, discharge, cards)
     path = settings.path
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -239,24 +282,99 @@ def confirm(settings: Settings, operator, department, discharge, cards, *, timeo
         book, rows = _read(path, create=True)
         try:
             sheet = book.worksheets[0]
-            seen = {number_key(n): d for n, d, dt, _, _ in rows if dt == day}
-            at = datetime.now(MSK).replace(tzinfo=None, microsecond=0)
+            actual = _check_rows(rows, day, numbers, department)
+            if reviewed is not None and actual != reviewed:
+                raise JournalError("Результат сверки изменился. Откройте проверку повторно.")
+            for number, item in zip(numbers, actual["details"]):
+                if item["state"] == "stop":
+                    raise JournalError(f"Карта {number}. {item['note']} Пачка не записана.")
+            at = _now()
+            receipts = []
             added = 0
             last = sheet.max_row
-            for number in numbers:
-                key = number_key(number)
-                if key in seen:
-                    if seen[key] != department:
-                        raise JournalError(f"Карта {number} за эту дату уже относится к другому отделению. Проверьте весь список.")
+            for number, item in zip(numbers, actual["details"]):
+                if item["state"] == "skip":
                     continue
                 sheet.append([number, department, day, operator, at])
+                receipts.append((number, department, day, operator, at))
                 sheet.cell(last + added + 1, 3).number_format = "dd.mm.yyyy"
                 sheet.cell(last + added + 1, 5).number_format = "dd.mm.yyyy hh:mm:ss"
-                seen[key] = department
                 added += 1
             if added:
                 sheet.auto_filter.ref = sheet.dimensions
+                if profiles is not None:
+                    profiles.remember(operator, receipts)
                 save_atomic(book, path)
             return {"added": added, "duplicates": len(numbers) - added}
+        finally:
+            book.close()
+
+
+def _now():
+    stamp = datetime.now(MSK).replace(tzinfo=None)
+    return stamp.replace(microsecond=stamp.microsecond // 1000 * 1000)
+
+
+def own_rows(settings, profiles, operator):
+    """Личные отправки ограничены подписью и локальными квитанциями профиля."""
+    from operator_app.profile import row_id
+    grants = profiles.owns(operator)
+    if not grants:
+        return []
+    try:
+        settings.path.stat()
+    except FileNotFoundError:
+        return []
+    except OSError as exc:
+        raise JournalError("Не удалось открыть список. Проверьте подключение к общей папке.") from exc
+    rows = read_journal(settings.path)
+    result = []
+    for row in sorted(reversed(rows), key=lambda r: r[4], reverse=True):
+        num, department, day, name, stamp = row
+        if operator == name and row_id(row) in grants:
+            result.append({"id": row_id(row), "number": num, "department": department,
+                           "day": day.isoformat(), "at": stamp.strftime("%d.%m.%Y %H:%M:%S")})
+    return result
+
+
+def change_own(settings, profiles, operator, identity, *, replacement=None):
+    """Поиск по снимку внутри блокировки. Удаление никогда не адресуется номером строки из UI."""
+    from operator_app.profile import row_id
+    if not isinstance(identity, str) or identity not in profiles.owns(operator):
+        raise JournalError("Изменить можно только свою отправку с этого рабочего места.")
+    if replacement is not None:
+        if not isinstance(replacement, dict):
+            raise JournalError("Неверные данные для исправления.")
+        group = replacement.get("department")
+        day, numbers = _validate(settings, operator, group, replacement.get("day"), [replacement.get("number")])
+        number = numbers[0]
+    path = settings.path
+    with locked(path):
+        if path.with_name("~$" + path.name).exists():
+            raise JournalError("Закройте книгу в Excel и повторите операцию.")
+        book, rows = _read(path)
+        try:
+            matches = [i for i, row in enumerate(rows) if row[3] == operator and row_id(row) == identity]
+            if len(matches) != 1:
+                raise JournalError("Запись изменилась или уже удалена. Обновите список отправок.")
+            index = matches[0]
+            sheet = book.worksheets[0]
+            physical = [i for i, row in enumerate(sheet.iter_rows(min_row=2, values_only=True), 2)
+                        if any(v is not None for v in row)][index]
+            if replacement is None:
+                sheet.delete_rows(physical)
+            else:
+                if (number, group, day) == rows[index][:3]:
+                    raise JournalError("Ничего не изменилось.")
+                if any(i != index and r[2] == day and number_key(r[0]) == number_key(number)
+                       for i, r in enumerate(rows)):
+                    raise JournalError("Этот номер уже записан за выбранную дату. Исправление отменено.")
+                corrected = (number, group, day, operator, _now())
+                for col, value in enumerate(corrected, 1):
+                    sheet.cell(physical, col).value = value
+                profiles.remember(operator, [corrected])
+            sheet.auto_filter.ref = sheet.dimensions
+            save_atomic(book, path)
+            return {"changed": True}
         finally:
             book.close()
