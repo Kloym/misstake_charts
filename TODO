@@ -11,3 +11,5 @@ python -m PyInstaller --noconfirm --clean --onefile --hidden-import pandas --hid
 python -m PyInstaller --noconfirm --clean --onefile --hidden-import pandas --hidden-import openpyxl merge_app.py
 
 python -m PyInstaller --noconfirm --clean --onefile --console --name "Mscrit_Diff" --icon="mgfoms.ico" --hidden-import pandas --hidden-import openpyxl --hidden-import xlrd test.py
+
+python -m PyInstaller --noconfirm --clean --onefile --windowed --name Kartoteka --distpath dist\Kartoteka --icon "operator_app\ui\kartoteka.ico" --add-data "operator_app\ui;operator_app\ui" --paths . --exclude-module numpy --exclude-module pandas --exclude-module PIL --exclude-module lxml --exclude-module tkinter operator_app\desktop.py

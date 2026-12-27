@@ -13,7 +13,7 @@ from openpyxl.styles import Font, PatternFill
 from openpyxl.utils import get_column_letter
 
 from operator_app.journal import (
-    MSK, JournalError, load_settings, number_key, read_journal, save_atomic,
+    MSK, SETTINGS_LINK, JournalError, load_settings, number_key, read_journal, save_atomic, settings_source,
 )
 
 COLUMNS = ["№ МК", "Отделение", "Сотрудник", "Тип пациента", "Дата окончания", "ИД ПУМП"]
@@ -142,7 +142,7 @@ def merge(output: Path, *, journal=None, legacy_dir=None, as_of=None):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--settings", type=Path, help="Путь к settings.json из комплекта оператора")
+    parser.add_argument("--settings", type=Path, help="Путь к settings.json или к файлу settings.path")
     parser.add_argument("--journal", type=Path, help="Прямой путь к Карты.xlsx")
     parser.add_argument("--legacy-dir", type=Path, help="Отдельная папка с исходными выгрузками КИС")
     parser.add_argument("--legacy-only", action="store_true", help="Только прежние выгрузки")
@@ -158,15 +158,16 @@ def main(argv=None):
         if args.journal and not args.output:
             raise JournalError("При прямом выборе книги укажите --output для результата.")
         journal = args.journal
-        settings = args.settings or ROOT / "operator_app" / "settings.json"
-        if not journal and not args.legacy_only and (args.settings or settings.is_file()):
-            config = load_settings(settings)
-            if not config.test:
-                journal = config.path
-            elif args.settings:
-                if not args.output or args.output.resolve() == (ROOT / "input_data" / RESULT).resolve():
-                    raise JournalError("Для тестового режима укажите отдельный --output вне рабочего отчёта.")
-                journal = config.path
+        if not journal and not args.legacy_only:
+            settings = args.settings or settings_source(ROOT / "operator_app")
+            if args.settings or settings.name == SETTINGS_LINK or settings.is_file():
+                config = load_settings(settings)
+                if not config.test:
+                    journal = config.path
+                elif args.settings:
+                    if not args.output or args.output.resolve() == (ROOT / "input_data" / RESULT).resolve():
+                        raise JournalError("Для тестового режима укажите отдельный --output вне рабочего отчёта.")
+                    journal = config.path
         legacy = args.legacy_dir or (None if journal else Path.cwd())
         output = args.output or (ROOT / "input_data" / RESULT if journal else Path.cwd() / RESULT)
         if output.suffix.lower() != ".xlsx":

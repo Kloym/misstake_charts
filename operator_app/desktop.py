@@ -16,7 +16,9 @@ from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from operator_app.journal import JournalError, confirm, load_settings, review, own_rows, change_own
+from operator_app.journal import (
+    JournalError, change_own, check_assignment, confirm, load_settings, own_rows, review, settings_source,
+)
 from operator_app.profile import Profiles
 
 
@@ -107,6 +109,8 @@ class Handler(BaseHTTPRequestHandler):
             profiles = self.server.profiles
             # В окне подтверждается именно показанный набор. Он не передаётся повторно.
             with self.server.batch_lock:
+                if self.path in ("/mine", "/correct", "/delete", "/review"):
+                    check_assignment(settings, operator)
                 if self.path == "/resume":
                     result = profiles.resume(operator)
                 elif self.path == "/drafts":
@@ -135,6 +139,7 @@ class Handler(BaseHTTPRequestHandler):
                     elif time.monotonic() - pending[1] > 300:
                         raise JournalError("После сверки прошло больше пяти минут. Проверьте список ещё раз.")
                     else:
+                        check_assignment(settings, pending[2][0])
                         result = confirm(settings, *pending[2], reviewed=pending[3], profiles=profiles)
         except JournalError as exc:
             return self.send(409, {"error": str(exc)})
@@ -247,7 +252,7 @@ def main():
     parser.add_argument("--check", action="store_true", help="Проверить сборку и настройки без записи")
     args = parser.parse_args()
     try:
-        settings = load_settings(base_dir() / "settings.json")
+        settings = load_settings(settings_source(base_dir()))
         window = AppWindow()
         if args.check:
             from operator_app.journal import Settings, read_journal

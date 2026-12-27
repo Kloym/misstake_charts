@@ -19,6 +19,7 @@ from openpyxl.utils import get_column_letter
 
 HEADERS = ("№ МК", "Отделение", "Дата окончания", "Оператор", "Дата и время проверки")
 FILENAME = "Карты.xlsx"
+SETTINGS_LINK = "settings.path"
 MSK = timezone(timedelta(hours=3))
 
 
@@ -31,6 +32,7 @@ class Settings:
     test: bool
     path: Path
     staff: dict[str, tuple[str, ...]]
+    link: Path | None = None
 
 
 def _text(value, label):
@@ -40,14 +42,49 @@ def _text(value, label):
     return value.strip()
 
 
+def settings_source(folder: Path) -> Path:
+    """Явная привязка важнее старого локального файла, в том числе при сбое сети."""
+    link = folder / SETTINGS_LINK
+    try:
+        link.lstat()
+    except FileNotFoundError:
+        return folder / "settings.json"
+    except OSError as exc:
+        raise JournalError("Не удалось проверить settings.path. Проверьте доступ к папке программы.") from exc
+    return link
+
+
+def _linked_config(link: Path) -> Path:
+    try:
+        value = link.read_text(encoding="utf-8-sig").strip()
+    except (OSError, UnicodeError) as exc:
+        raise JournalError("Ошибка чтения settings.path. Проверьте файл и кодировку UTF-8.") from exc
+    if value.startswith('"') and value.endswith('"'):
+        value = value[1:-1]
+    path = Path(value)
+    if (not path.is_absolute() or path.suffix.casefold() != ".json"
+            or not value.isprintable() or '"' in value):
+        raise JournalError("В settings.path укажите полный путь к общему settings.json одной строкой.")
+    return path
+
+
 def load_settings(config: Path) -> Settings:
+    link = config if config.name.casefold() == SETTINGS_LINK else None
+    if link is not None:
+        config = _linked_config(link)
     try:
         data = json.loads(config.read_text(encoding="utf-8-sig"))
-    except (OSError, ValueError) as exc:
-        raise JournalError("Не удалось прочитать settings.json рядом с программой. Проверьте файл и кодировку UTF-8.") from exc
+    except OSError as exc:
+        if link is not None:
+            raise JournalError("Общий settings.json недоступен. Проверьте сеть и путь в settings.path.") from exc
+        raise JournalError("Не удалось прочитать settings.json. Проверьте путь к файлу.") from exc
+    except ValueError as exc:
+        raise JournalError("Проверьте синтаксис settings.json и кодировку UTF-8.") from exc
     if not isinstance(data, dict) or data.get("mode") not in ("test", "shared"):
         raise JournalError('В settings.json укажите mode "test" или "shared".')
     test = data["mode"] == "test"
+    if link is not None and test:
+        raise JournalError('В общем settings.json требуется режим "shared". Операция остановлена.')
     if test:
         folder = config.parent / "Тестовые данные"
     else:
@@ -69,7 +106,18 @@ def load_settings(config: Path) -> Settings:
         if name.casefold() in {s.casefold() for s in staff} or len(set(map(str.casefold, groups))) != len(groups):
             raise JournalError("В settings.json повторяется оператор или его отделение.")
         staff[name] = groups
-    return Settings(test, folder / FILENAME, staff)
+    return Settings(test, folder / FILENAME, staff, link)
+
+
+def check_assignment(settings: Settings, operator: str):
+    """Перечитываем правила только при обращении к книге. Локальные черновики работают без сети."""
+    if settings.link is None:
+        return
+    current = load_settings(settings.link)
+    if (not isinstance(operator, str) or operator not in current.staff
+            or current.path != settings.path or current.staff[operator] != settings.staff.get(operator)):
+        raise JournalError("Общие настройки изменились. Перезапустите Картотеку. "
+                           "Сохранённые черновики останутся на этом ПК.")
 
 
 def card_number(value):
