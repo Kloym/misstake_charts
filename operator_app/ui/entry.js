@@ -37,12 +37,13 @@ function entryForm(){
  const tip=part?'Ввести номер целиком':'Раздельный ввод номера, года и окончания'
  const ctl=icon('switchInput',part?'TextCursorInput':'Columns3',tip,17,'inputMode')
  const fieldTitle=edit>=0?'Изменить номер':'Номер медкарты'
+ const add=edit<0?'Добавить':'Сохранить'
+ const enterHint='<kbd aria-hidden="true" title="'+add+' по Enter">'+ic('CornerDownLeft',15)+'</kbd>'
  const body=part?
-  '<div class="parts"><label><span>Номер</span><input id="number" aria-label="Цифры номера" inputmode="numeric" placeholder="Номер" autocomplete="off" value="'+safe(part.base)+'"></label>'+
+  '<div class="parts"><label><span>Номер</span><input id="number" aria-label="Цифры номера" inputmode="numeric" placeholder="Номер" autocomplete="off" value="'+safe(part.base)+'">'+enterHint+'</label>'+
   '<label><span>Год</span><input id="twoYear" aria-label="Две цифры года" inputmode="numeric" autocomplete="off" value="'+safe(part.yy)+'"></label>'+
   '<button class="suffixBtn" type="button" data-do="suffix" aria-label="Окончание номера" title="'+labels[endings.indexOf(part.end)]+'"><strong>'+part.end+'</strong>'+ic('ChevronDown',15)+'</button></div>':
-  '<div class="inputBox"><span>№</span><input id="number" placeholder="Введите номер МК" value="'+safe(raw)+'" autocomplete="off" spellcheck="false" aria-label="Номер медкарты"><kbd title="Добавить по Enter">'+ic('CornerDownLeft',15)+'</kbd></div>'
- const add=edit<0?'Добавить':'Сохранить'
+  '<div class="inputBox"><span>№</span><input id="number" placeholder="Введите номер МК" value="'+safe(raw)+'" autocomplete="off" spellcheck="false" aria-label="Номер медкарты">'+enterHint+'</div>'
  return '<form id="form" class="field surface"><div class="entryHead"><label for="number">'+fieldTitle+'</label><span class="modeText">'+(part?'По частям':'Целиком')+'</span>'+ctl+'</div><div class="inputLine">'+body+
  (edit>=0?icon('cancel','X','Отменить правку',17):'')+
  '<button type="submit" class="add" aria-label="'+add+'">'+ic(edit<0?'Plus':'Check',20,2)+'<span>'+add+'</span></button></div></form>'

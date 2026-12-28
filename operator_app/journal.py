@@ -262,16 +262,21 @@ def save_atomic(book, path):
                 pass
 
 
-def _validate(settings, operator, department, discharge, cards):
-    if (not isinstance(operator, str) or operator not in settings.staff
-            or department not in settings.staff[operator]):
-        raise JournalError("Выберите оператора и одно из закреплённых за ним отделений.")
+def _discharge_day(discharge):
     try:
         day = date.fromisoformat(discharge)
     except (TypeError, ValueError) as exc:
         raise JournalError("Укажите дату окончания.") from exc
     if day > datetime.now(MSK).date() or day.year < 1900:
         raise JournalError("Проверьте дату окончания. Будущая дата недопустима.")
+    return day
+
+
+def _validate(settings, operator, department, discharge, cards):
+    if (not isinstance(operator, str) or operator not in settings.staff
+            or department not in settings.staff[operator]):
+        raise JournalError("Выберите оператора и одно из закреплённых за ним отделений.")
+    day = _discharge_day(discharge)
     if not isinstance(cards, list) or not cards:
         raise JournalError("В черновике нет карт.")
     numbers = [card_number(x) for x in cards]
@@ -299,20 +304,32 @@ def _check_rows(rows, day, numbers, department):
     return {"details": details}
 
 
-def review(settings: Settings, operator, department, discharge, cards, *, timeout=45):
-    day, numbers = _validate(settings, operator, department, discharge, cards)
-    path = settings.path
+def _existing_rows(path, timeout):
     try:
         path.stat()
     except FileNotFoundError:
-        rows = []
+        return []
     except OSError as exc:
         raise JournalError("Не удалось проверить книгу. Черновик остался в окне.") from exc
-    else:
-        with locked(path, timeout):
-            book, rows = _read(path)
-            book.close()
-    return _check_rows(rows, day, numbers, department)
+    with locked(path, timeout):
+        book, rows = _read(path)
+        book.close()
+    return rows
+
+
+def sent_departments(settings: Settings, operator, discharge):
+    """Статус по книге на всех рабочих местах. Номера карт клиенту не передаются."""
+    if not isinstance(operator, str) or operator not in settings.staff:
+        raise JournalError("Выберите оператора из списка.")
+    day = _discharge_day(discharge)
+    sent = {dept for _, dept, dt, name, _ in _existing_rows(settings.path, timeout=3)
+            if dt == day and name == operator}
+    return [dept for dept in settings.staff[operator] if dept in sent]
+
+
+def review(settings: Settings, operator, department, discharge, cards, *, timeout=45):
+    day, numbers = _validate(settings, operator, department, discharge, cards)
+    return _check_rows(_existing_rows(settings.path, timeout), day, numbers, department)
 
 
 def confirm(settings: Settings, operator, department, discharge, cards, *, timeout=45,

@@ -1,3 +1,20 @@
+// Отметки относятся к дате окончания. При вводе каждого номера книгу не перечитываем.
+let departmentStatus=null
+async function loadSentDepartments(force=false){
+ if(!force&&departmentStatus?.op===op&&departmentStatus.day===day)return
+ const state={op,day,names:new Set()}
+ departmentStatus=state
+ try{
+  const result=await request('/sent-departments',{operator:person().name,day})
+  if(!Array.isArray(result.departments))throw Error()
+  state.names=new Set(result.departments)
+ }catch{
+  if(departmentStatus===state)inform('Не удалось обновить отметки отправки. Проверьте доступ к книге.',true)
+ }
+ // Быстрая смена даты или оператора может поменять порядок ответов.
+ if(departmentStatus===state)paintSentDepartments()
+}
+
 // На клиент приходят только совпавшие с локальными квитанциями записи.
 function showMine(rows,filter){
  const pageSize=40
@@ -81,6 +98,7 @@ async function openSent(){
    if(res.action!=='yes')continue
    try{
     await withBusy(remove?'/delete':'/correct',{operator,id:row.id,confirmed:true,replacement})
+    loadSentDepartments(true)
     filter.message=remove?'Карта '+row.number+' удалена из Excel.':'В Excel сохранено исправление · '+replacement.number
     filter.page=0
     if(!remove&&filter.q)filter.q=replacement.number

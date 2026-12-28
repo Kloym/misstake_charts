@@ -17,7 +17,8 @@ const pad=n=>String(n).padStart(2,'0')
 const writtenDay=()=>Number(day.slice(8))+' '+genMonths[Number(day.slice(5,7))-1]+' '+day.slice(0,4)
 const word=n=>n%100>=11&&n%100<=14?'карт':n%10===1?'карту':n%10>1&&n%10<5?'карты':'карт'
 const frame=$('#frame')
-const compact=()=>folded||matchMedia('(max-width:895px)').matches
+const narrowViewport=matchMedia('(max-width:895px)')
+const compact=()=>folded||narrowViewport.matches
 function calendar(){
  updateClock()
  let [y,m]=month.split('-').map(Number),skip=(new Date(y,m-1,1).getDay()+6)%7,num=new Date(y,m,0).getDate(),days=''
@@ -35,19 +36,32 @@ return '<section class="draft surface"><div class="draftBar"><h2>Чернови�
 }
 function summary(short){
 const n=list().length
-return '<section class="confirmBox surface">'+(!short?'<div class="checkHead"><div class="paperIcon">'+ic('FileCheck2',22)+'</div><div><h2>'+deps[dep]+'</h2><p>'+writtenDay()+'</p></div></div>':'')+'<button class="primary" data-do="confirm" '+(!n?'disabled':'')+'>'+ic('CheckCheck',20,1.9)+'Проверить'+(n?' '+n+' '+word(n):' карты')+'</button></section>'
+return '<section class="confirmBox surface">'+(!short?'<div class="checkHead"><div class="paperIcon">'+ic('FileCheck2',22)+'</div><div><h2 title="'+deps[dep]+'">'+departmentCaption()+'</h2><p>'+writtenDay()+'</p></div></div>':'')+'<button class="primary" data-do="confirm" '+(!n?'disabled':'')+'>'+ic('CheckCheck',20,1.9)+'Проверить'+(n?' '+n+' '+word(n):' карты')+'</button></section>'
 }
 function layout(){
  if(compact())return shortHeader()+'<div class="compactBody"><button class="dateBtn" data-do="date" aria-haspopup="dialog" aria-expanded="false">'+ic('CalendarDays',18)+'<span>Дата окончания</span><strong>'+writtenDay()+'</strong>'+ic('ChevronDown',16)+'</button>'+entryForm()+draftView()+summary(true)+'</div>'
  return side()+'<div class="workspace">'+header()+'<div class="bodyGrid"><div class="mainCol">'+entryForm()+draftView()+'</div><div class="rightCol"><section class="calendar surface">'+calendar()+'</section>'+summary(false)+'</div></div></div>'
 }
 const trigger=a=>$('[data-do="'+a+'"]')
+function revealDepartment(root){
+ root.querySelector('.dept[aria-pressed=true]')?.scrollIntoView({block:'nearest',container:'nearest'})
+}
 function render(focus=false,scroll=0){
+ const departmentScroll=$('.sideList .departments')?.scrollTop||0
  $('.stage').append($('#note'))
  popup='';anchorBtn='';$('#pop').hidden=true;$('#pop').replaceChildren()
  document.body.dataset.theme=mode
  frame.className=screen==='welcome'?'welcome':compact()?'short':'wide'
  frame.innerHTML=screen==='welcome'?intro():layout()
+ if(screen==='form'){
+  loadSentDepartments()
+  paintSentDepartments()
+ }
+ const departments=$('.sideList .departments')
+ if(departments){
+  departments.scrollTop=departmentScroll
+  revealDepartment(departments)
+ }
  $('.draft')?.append($('#note'))
  showState()
  frame.inert=saving
@@ -81,7 +95,11 @@ function panel(which){
  root.style.top=Math.max(8,Math.min(isOp&&!compact()?$('.calendar').getBoundingClientRect().top-b.y:r.bottom-b.y+7,b.height-root.offsetHeight-10))+'px'
  if(isOp)root.querySelector('[aria-pressed=true]')?.focus({preventScroll:true})
  else if(isDate)root.querySelector('.day[aria-pressed=true]')?.focus({preventScroll:true})
- else $('#filterDept').focus({preventScroll:true})
+ else {
+  paintSentDepartments()
+  revealDepartment(root)
+  $('#filterDept').focus({preventScroll:true})
+ }
 }
 function inform(t,isError=false){
  const el=$('#note');clearTimeout(noticeTimer)
@@ -116,6 +134,15 @@ window.addEventListener('beforeunload',event=>{
   event.returnValue=''
  }
 })
+// При ручном изменении ширины и переходе в КИС сохраняем положение окна.
+let layerUpdate=Promise.resolve()
+function syncWindowLayer(){
+ layerUpdate=layerUpdate.then(async()=>{
+  const narrow=compact()
+  const result=await request('/topmost',{narrow})
+  if(!result.applied&&narrow===compact())inform('Не удалось изменить закрепление окна. Перезапустите Картотеку.',true)
+ }).catch(()=>inform('Не удалось обновить закрепление окна.',true))
+}
 function resize(narrow){
  if(narrow)wideSize={width:outerWidth,height:outerHeight,x:screenX,y:screenY}
  folded=narrow
@@ -209,6 +236,11 @@ document.addEventListener('click',async e=>{
 })
 document.addEventListener('keydown',e=>{
  if(saving||reviewSession||detailsBox.open)return
+ if(!popup&&e.key==='Enter'&&!e.isComposing&&e.target.matches('#form .parts input')){
+  e.preventDefault()
+  if(!e.repeat)e.target.form.requestSubmit()
+  return
+ }
  if(screen==='form'&&e.ctrlKey&&!e.altKey&&!e.shiftKey&&e.code==='KeyZ'&&edit<0&&!popup
     &&!pending[draftKey()]&&e.target.id!=='twoYear'&&removedRows.get(draftKey())?.length){
   e.preventDefault();clearNote();restoreCard();return
@@ -234,6 +266,12 @@ document.addEventListener('keydown',e=>{
  let j=e.key==='Home'?0:e.key==='End'?vs.length-1:e.key==='ArrowDown'||e.key==='ArrowRight'?(idx<0?0:idx+delta):idx<0?vs.length-1:idx-delta
  vs[(j+vs.length)%vs.length].focus()
 })
-matchMedia('(max-width:895px)').addEventListener('change',()=>render())
+narrowViewport.addEventListener('change',()=>{
+ if(!narrowViewport.matches)folded=false
+ render()
+ syncWindowLayer()
+})
+window.addEventListener('blur',()=>{if(compact()&&!document.hidden)syncWindowLayer()})
+if(narrowViewport.matches)syncWindowLayer()
 window.addEventListener('resize',()=>{if(popup)hidePanel()})
 render()

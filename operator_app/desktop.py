@@ -17,7 +17,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from operator_app.journal import (
-    JournalError, change_own, check_assignment, confirm, load_settings, own_rows, review, settings_source,
+    JournalError, change_own, check_assignment, confirm, load_settings, own_rows, review,
+    sent_departments, settings_source,
 )
 from operator_app.profile import Profiles
 
@@ -83,8 +84,8 @@ class Handler(BaseHTTPRequestHandler):
                 or self.headers.get("Origin") != "http://" + self.server.host
                 or not hmac.compare_digest(self.headers.get("X-Session", "").encode(), self.server.token.encode())):
             return self.send(403)
-        if self.path not in ("/start", "/review", "/confirm", "/cancel", "/size",
-                             "/resume", "/drafts", "/mine", "/correct", "/delete"):
+        if self.path not in ("/start", "/review", "/confirm", "/cancel", "/size", "/topmost",
+                             "/resume", "/drafts", "/mine", "/correct", "/delete", "/sent-departments"):
             return self.send(404)
         try:
             n = int(self.headers.get("Content-Length", "-1"))
@@ -99,14 +100,21 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/start":
             return self.send(200, {"test": settings.test, "staff": [
                 {"name": name, "departments": deps} for name, deps in settings.staff.items()]})
-        if self.path == "/size":
+        if self.path in ("/size", "/topmost"):
             narrow = data.get("narrow")
             window = self.server.window
-            ok = window is not None and isinstance(narrow, bool) and window.resize(narrow)
-            return self.send(200, {"resized": ok})
+            valid = window is not None and isinstance(narrow, bool)
+            if self.path == "/topmost":
+                return self.send(200, {"applied": valid and window.set_topmost(narrow)})
+            return self.send(200, {"resized": valid and window.resize(narrow)})
         try:
             operator = data.get("operator")
             profiles = self.server.profiles
+            # Чтение статуса не меняет сессию проверки и не задерживает локальные черновики.
+            if self.path == "/sent-departments":
+                check_assignment(settings, operator)
+                groups = sent_departments(settings, operator, data.get("day"))
+                return self.send(200, {"departments": groups})
             # В окне подтверждается именно показанный набор. Он не передаётся повторно.
             with self.server.batch_lock:
                 if self.path in ("/mine", "/correct", "/delete", "/review"):
@@ -189,15 +197,16 @@ def find_browser():
 
 
 class AppWindow:
-    """Изменяем размер только собственного окна с отдельным профилем."""
+    """Управляем только окном Картотеки в запущенном нами процессе браузера."""
 
     def __init__(self):
         self.pid = None
         self.previous = None
+        self._lock = threading.Lock()
 
-    def resize(self, narrow):
+    def _handle(self):
         if not self.pid or os.name != "nt":
-            return False
+            return None
         from ctypes import wintypes as wt
         user = ctypes.windll.user32
         found = []
@@ -215,20 +224,52 @@ class AppWindow:
             return True
 
         user.EnumWindows(find, 0)
-        if not found:
-            return False
-        hwnd = found[0]
-        if user.IsZoomed(hwnd):
-            user.ShowWindow(hwnd, 9)
-        r = wt.RECT()
-        if not user.GetWindowRect(hwnd, ctypes.byref(r)):
-            return False
-        if narrow:
-            self.previous = (r.left, r.top, r.right - r.left, r.bottom - r.top)
-            size = (r.right - 402, r.top, 402, r.bottom - r.top)
-        else:
-            size = self.previous or (30, 15, 1156, 698)
-        return bool(user.SetWindowPos(hwnd, None, *size, 0x0014))
+        return found[0] if found else None
+
+    @staticmethod
+    def _position(hwnd, narrow, bounds=None):
+        from ctypes import wintypes as wt
+        HWND_TOPMOST, HWND_NOTOPMOST = wt.HWND(-1), wt.HWND(-2)
+        SWP_NOSIZE, SWP_NOMOVE = 0x0001, 0x0002
+        SWP_NOACTIVATE, SWP_NOOWNERZORDER = 0x0010, 0x0200
+        # При переходе в КИС не забираем фокус и не восстанавливаем свёрнутое окно.
+        flags = SWP_NOACTIVATE | SWP_NOOWNERZORDER
+        if bounds is None:
+            flags |= SWP_NOMOVE | SWP_NOSIZE
+            bounds = (0, 0, 0, 0)
+        layer = HWND_TOPMOST if narrow else HWND_NOTOPMOST
+        return bool(ctypes.windll.user32.SetWindowPos(hwnd, layer, *bounds, flags))
+
+    def set_topmost(self, narrow):
+        with self._lock:
+            hwnd = self._handle()
+            if not hwnd or not self._position(hwnd, narrow):
+                return False
+            if not narrow:
+                self.previous = None
+            return True
+
+    def resize(self, narrow):
+        from ctypes import wintypes as wt
+        with self._lock:
+            hwnd = self._handle()
+            if not hwnd:
+                return False
+            user = ctypes.windll.user32
+            if user.IsZoomed(hwnd):
+                user.ShowWindow(hwnd, 9)
+            r = wt.RECT()
+            if not user.GetWindowRect(hwnd, ctypes.byref(r)):
+                return False
+            current = (r.left, r.top, r.right - r.left, r.bottom - r.top)
+            if narrow:
+                bounds = (r.right - 402, r.top, 402, current[3])
+            else:
+                bounds = self.previous or (30, 15, 1156, 698)
+            if not self._position(hwnd, narrow, bounds):
+                return False
+            self.previous = (self.previous or current) if narrow else None
+            return True
 
 
 def open_window(url, window):

@@ -11,10 +11,18 @@ header{padding-right:21px}
 .location,.topTools,.shortDept,.checkHead>div:last-child{min-width:0}
 .topTools,.window,.paperIcon,.userChip,.shortContext .userChip{flex:none}
 .location h1,.shortDept span,.userChip b,.person span,.checkHead h2{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
-.location span,.location>svg{flex:none}
+.location>span,.location>svg{flex:none}
 .location h1{margin-right:12px}
+:is(.location h1,.shortDept>span,.checkHead h2):has(>.deptStem){display:flex;column-gap:.23em}
+.deptStem{min-width:0;overflow:hidden;text-overflow:ellipsis}
+/* Каждая строка вмещает всё название, прокручивается сам список. */
+.departments[role=group]{grid-template-columns:minmax(0,1fr);grid-auto-rows:max-content;align-content:start}
 .dept{height:auto;min-height:45px;padding-block:8px;white-space:normal;overflow-wrap:anywhere;line-height:1.28}
-.dept span{min-width:0}
+.dept span{min-width:0;text-wrap:pretty}
+.dept.sent,.shortDept.sent{background:#e5f6ec;color:#12623e}
+.dept.sent svg,.shortDept.sent svg{color:#16814d}
+.dept.sent:hover,.shortDept.sent:hover{background:#d6f1e2}
+.dept.sent[aria-pressed=true],.shortDept.sent[aria-expanded=true]{background:#cef0dd;box-shadow:inset 0 0 0 1.5px #278459}
 .sideList{min-height:0;max-height:calc(100% - var(--top) - 116px);display:flex;flex-direction:column}
 .sideList .departments{overflow:auto;min-height:0;flex:1}
 .landscape{min-height:100px}

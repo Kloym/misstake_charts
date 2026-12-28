@@ -12,6 +12,12 @@
  border:1px solid #d5d4dc;border-radius:10px;height:46px;background:#fff;margin:0;position:relative
 }
 .field .parts label {min-width:0;padding:16px 11px 1px;flex:1}
+.parts label:first-child {container-type:inline-size}
+.parts kbd {display:none;color:var(--faint)}
+@container (min-width:150px) {
+ .parts kbd {display:block;position:absolute;right:9px;top:50%;transform:translateY(-50%);pointer-events:none}
+ .parts #number {padding-right:30px}
+}
 .field .parts label:nth-child(2) {flex:0 0 59px}
 .field .parts span {position:absolute;top:3px;left:11px;font-size:11px;color:var(--muted);letter-spacing:0;font-weight:390}
 .field .parts input {display:block;width:100%;height:100%;font-size:17px;font-weight:445;letter-spacing:.02em;font-variant-numeric:tabular-nums}

@@ -32,6 +32,21 @@ function palettes(){return '<div class="palettes" role="group" aria-label="Оф�
 function profileMenu(full=false){
 return '<div class="people" role="group" aria-label="Выбор оператора">'+ops.map((n,i)=>'<button data-do="op-'+i+'" class="person '+(!full&&i===op?'chosen':'')+'" '+(!full?'aria-pressed="'+(i===op)+'"':'')+'>'+face(i,full?39:33)+'<span>'+n+'</span>'+ic(!full&&i===op?'Check':'ChevronRight',full?18:16)+'</button>').join('')+'</div>'
 }
+// Одинаковая отметка в боковой панели, узком окне и списке выбора.
+function paintSentDepartments(){
+ for(const button of $$('.dept,.shortDept')){
+  const label=button.querySelector('span')
+  const name=label.textContent
+  const sent=departmentStatus.names.has(name)
+  if(sent===button.classList.contains('sent'))continue
+  const i=button.classList.contains('shortDept')?dep:Number(button.dataset.do.split('-')[1])
+  button.classList.toggle('sent',sent)
+  button.firstElementChild.outerHTML=ic(sent?'CircleCheck':symbols[i],20,sent?2:1.75)
+  const title=sent?name+' · Есть отправленные карты за '+ruDay(day):name
+  button.title=label.title=title
+  button.setAttribute('aria-label',title)
+ }
+}
 function departmentList(){
 return '<div class="departments" role="group" aria-label="Выбор отделения">'+deps.map((n,i)=>'<button class="dept" data-do="dep-'+i+'" aria-pressed="'+(i===dep)+'">'+ic(symbols[i],20)+'<span title="'+n+'">'+n+'</span>'+(i===dep?ic('Check',16,2.1):'')+'</button>').join('')+'</div>'
 }
@@ -41,11 +56,16 @@ return '<aside class="rail"><div class="railTop">'+logo+'</div><div class="sideL
 function userChip(){
 return '<button class="userChip" aria-haspopup="dialog" aria-expanded="false" aria-label="Сменить оператора, '+ops[op]+'" data-do="operator">'+face(op,36)+'<span><b>'+ops[op]+'</b><small>Оператор</small></span>'+ic('ChevronDown',16)+'</button>'
 }
+// При сокращении заголовка номер отделения всегда остаётся на виду.
+function departmentCaption(){
+ const name=deps[dep],suffix=name.match(/ \d+(?:-\d+)?$/)
+ return suffix?'<span class="deptStem">'+name.slice(0,suffix.index)+'</span>'+suffix[0]:name
+}
 function header(){
-return '<header><div class="location"><span>'+(config.test?'Тестовый режим':'Стационар')+'</span>'+ic('ChevronRight',16)+'<h1>'+deps[dep]+'</h1></div><div class="topTools"><button data-do="mine" class="mineBtn">'+ic('Inbox',18)+'Мои отправки</button>'+userChip()+actions()+'</div></header>'
+return '<header><div class="location"><span>'+(config.test?'Тестовый режим':'Стационар')+'</span>'+ic('ChevronRight',16)+'<h1 title="'+deps[dep]+'">'+departmentCaption()+'</h1></div><div class="topTools"><button data-do="mine" class="mineBtn">'+ic('Inbox',18)+'Мои отправки</button>'+userChip()+actions()+'</div></header>'
 }
 function shortHeader(){
-return '<header class="slimHead">'+logo+'<div class="window">'+icon('mine','Inbox','Мои отправки',18)+icon('unfold','PanelRightOpen','Полное окно',18)+'</div></header><div class="shortContext"><button class="shortDept" data-do="departments" aria-haspopup="dialog" aria-expanded="false">'+ic(symbols[dep],20)+'<span>'+deps[dep]+'</span>'+ic('ChevronDown',17)+'</button>'+userChip()+'</div>'
+return '<header class="slimHead">'+logo+'<div class="window">'+icon('mine','Inbox','Мои отправки',18)+icon('unfold','PanelRightOpen','Полное окно',18)+'</div></header><div class="shortContext"><button class="shortDept" data-do="departments" aria-haspopup="dialog" aria-expanded="false">'+ic(symbols[dep],20)+'<span title="'+deps[dep]+'">'+departmentCaption()+'</span>'+ic('ChevronDown',17)+'</button>'+userChip()+'</div>'
 }
 function intro(){
 return '<section class="intro"><div class="cover">'+logo+palettes()+'</div><div class="greeting">'+actions(true)+'<div class="greetBody"><div class="hint">Стационар</div><h1>Выберите оператора</h1>'+profileMenu(true)+'</div></div></section>'

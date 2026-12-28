@@ -83,6 +83,7 @@ async function commitReviewed(){
   const result=await request('/confirm',{ticket:session.ticket})
   if(result.error)message=result.error
   else if(Number.isInteger(result.added)&&Number.isInteger(result.duplicates)&&result.added+result.duplicates===session.amount){
+   loadSentDepartments(true)
    drafts[session.key].length=0
    removedRows.delete(session.key)
    await saveDraft()

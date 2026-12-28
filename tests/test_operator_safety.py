@@ -13,7 +13,7 @@ from openpyxl import load_workbook
 
 from operator_app.desktop import serve
 from operator_app.journal import (
-    HEADERS, JournalError, Settings, change_own, confirm, own_rows, read_journal, review,
+    HEADERS, JournalError, Settings, change_own, confirm, own_rows, read_journal, review, sent_departments,
 )
 from operator_app.profile import Profiles
 
@@ -47,6 +47,26 @@ class ReviewTests(unittest.TestCase):
         conflict = review(self.cfg, A, Y, DAY, [CARD])
         self.assertEqual("stop", conflict["details"][0]["state"])
         self.assertNotIn(B, str(conflict))
+
+    def test_sent_departments_by_operator_day_and_current_assignment(self):
+        previous = "2024-12-23"
+        self.assertEqual([], sent_departments(self.cfg, A, DAY))
+        self.assertFalse(self.path.parent.exists())
+        with self.assertRaises(JournalError):
+            sent_departments(self.cfg, "Другой", DAY)
+        with self.assertRaises(JournalError):
+            sent_departments(self.cfg, A, "2024-02-31")
+        confirm(self.cfg, A, Y, previous, [CARD])
+        confirm(self.cfg, B, X, DAY, [CARD])
+        confirm(self.cfg, A, X, DAY, [CARD])  # Чужой дубль не является отправкой А.
+        self.assertEqual([], sent_departments(self.cfg, A, DAY))
+        self.assertEqual([X], sent_departments(self.cfg, B, DAY))
+        self.assertEqual([Y], sent_departments(self.cfg, A, previous))
+        confirm(self.cfg, A, Y, DAY, ["0001", "0002"])
+        confirm(self.cfg, A, X, DAY, ["0003"])
+        self.assertEqual([X, Y], sent_departments(self.cfg, A, DAY))
+        limited = Settings(True, self.path, {A: (X,)})
+        self.assertEqual([X], sent_departments(limited, A, DAY))
 
     def test_invalid_assignment(self):
         with self.assertRaises(JournalError):
@@ -125,9 +145,12 @@ class LocalProfileTests(unittest.TestCase):
         confirm(self.cfg, A, X, DAY, BATCH["cards"], profiles=pc)
         old = {r["number"]:r["id"] for r in own_rows(self.cfg, pc, A)}
         change_own(self.cfg, pc, A, old[CARD])
+        self.assertEqual([X], sent_departments(self.cfg, A, DAY))
         num = BATCH["cards"][1]
         change_own(self.cfg, pc, A, old[num], replacement={
             "number":"0007-24-ДС", "department":Y, "day":"2024-12-23"})
+        self.assertEqual([], sent_departments(self.cfg, A, DAY))
+        self.assertEqual([Y], sent_departments(self.cfg, A, "2024-12-23"))
         with self.assertRaisesRegex(JournalError, "изменилась"):
             change_own(self.cfg, pc, A, old[num])
         self.assertEqual(("0007-24-ДС", Y, date(2024, 12, 23), A), read_journal(self.path)[0][:4])
@@ -137,6 +160,7 @@ class LocalProfileTests(unittest.TestCase):
         book.close()
         change_own(self.cfg, pc, A, own_rows(self.cfg, pc, A)[0]["id"])
         self.assertEqual([], read_journal(self.path))
+        self.assertEqual([], sent_departments(self.cfg, A, "2024-12-23"))
 
     def test_change_rejects_duplicate_wrong_department_and_excel_lock(self):
         pc = self.profiles()
@@ -172,6 +196,8 @@ class LocalProfileTests(unittest.TestCase):
 
             post("/confirm", BATCH, 409)
             ticket = post("/review", BATCH)["ticket"]
+            status = {"operator": A, "day": DAY}
+            self.assertEqual({"departments": []}, post("/sent-departments", status))
             post("/cancel", {"ticket":ticket})
             post("/confirm", {"ticket":ticket}, 409)
             self.assertFalse(self.path.exists())
@@ -179,6 +205,7 @@ class LocalProfileTests(unittest.TestCase):
             post("/confirm", {"ticket":ticket, "cards":["123"]})
             post("/confirm", {"ticket":ticket}, 409)
             self.assertEqual(BATCH["cards"], [r[0] for r in read_journal(self.path)])
+            self.assertEqual({"departments": [X]}, post("/sent-departments", status))
             row = post("/mine", {"operator":A})["rows"][0]
             post("/delete", {"operator":A, "id":row["id"]}, 409)
             post("/correct", {"operator":A, "id":row["id"], "confirmed":True}, 409)
