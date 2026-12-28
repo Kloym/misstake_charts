@@ -7,7 +7,6 @@ import hmac
 import json
 import os
 import secrets
-import subprocess
 import sys
 import tempfile
 import threading
@@ -25,6 +24,21 @@ from operator_app.profile import Profiles
 
 def base_dir():
     return Path(sys.executable).parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parent
+
+
+def config_source():
+    """Внешние настройки приоритетны. В сборку входит только адрес общей конфигурации."""
+    local = settings_source(base_dir())
+    if getattr(sys, "frozen", False) and local.name == "settings.json":
+        try:
+            local.lstat()
+        except FileNotFoundError:
+            default = Path(sys._MEIPASS) / "operator_app" / "defaults" / "settings.path"
+            if default.is_file():
+                return default
+        except OSError as exc:
+            raise JournalError("Не удалось проверить локальный settings.json.") from exc
+    return local
 
 
 def resources():
@@ -161,7 +175,7 @@ class WindowServer(ThreadingHTTPServer):
     allow_reuse_address = False
 
     def handle_error(self, request, client_address):
-        # При закрытии браузера соединение может завершиться раньше ответа.
+        # При закрытии окна соединение может завершиться раньше ответа.
         if not isinstance(sys.exc_info()[1], (OSError, TimeoutError)) and sys.stderr:
             super().handle_error(request, client_address)
 
@@ -186,21 +200,12 @@ def serve(settings, window=None, profile_root=None):
             worker.join()
 
 
-def find_browser():
-    for relative in (r"Microsoft\Edge\Application\msedge.exe", r"Google\Chrome\Application\chrome.exe"):
-        for env in ("PROGRAMFILES(X86)", "PROGRAMFILES", "LOCALAPPDATA"):
-            if os.environ.get(env):
-                path = Path(os.environ[env]) / relative
-                if path.is_file():
-                    return str(path)
-    raise JournalError("Нужен Microsoft Edge или Google Chrome для отображения окна.")
-
-
 class AppWindow:
-    """Управляем только окном Картотеки в запущенном нами процессе браузера."""
+    """Меняем размер и закрепление своего окна без перехвата фокуса."""
 
     def __init__(self):
         self.pid = None
+        self.hwnd = None
         self.previous = None
         self._lock = threading.Lock()
 
@@ -209,6 +214,11 @@ class AppWindow:
             return None
         from ctypes import wintypes as wt
         user = ctypes.windll.user32
+        if self.hwnd:
+            handle = wt.HWND(self.hwnd)
+            pid = wt.DWORD()
+            user.GetWindowThreadProcessId(handle, ctypes.byref(pid))
+            return handle if pid.value == self.pid else None
         found = []
 
         @ctypes.WINFUNCTYPE(wt.BOOL, wt.HWND, wt.LPARAM)
@@ -263,7 +273,9 @@ class AppWindow:
                 return False
             current = (r.left, r.top, r.right - r.left, r.bottom - r.top)
             if narrow:
-                bounds = (r.right - 402, r.top, 402, current[3])
+                dpi = user.GetDpiForWindow(hwnd) if self.hwnd and hasattr(user, "GetDpiForWindow") else 96
+                width = round(402 * (dpi or 96) / 96)
+                bounds = (r.right - width, r.top, width, current[3])
             else:
                 bounds = self.previous or (30, 15, 1156, 698)
             if not self._position(hwnd, narrow, bounds):
@@ -272,30 +284,17 @@ class AppWindow:
             return True
 
 
-def open_window(url, window):
-    browser = find_browser()
-    with tempfile.TemporaryDirectory(prefix="Kartoteka-", ignore_cleanup_errors=True) as profile:
-        command = [browser, "--app=" + url, "--user-data-dir=" + profile,
-                   "--no-first-run", "--no-default-browser-check", "--disable-background-mode",
-                   "--disable-extensions", "--disable-sync", "--disable-background-networking",
-                   "--disable-component-update", "--window-size=1156,698"]
-        with subprocess.Popen(command, cwd=profile) as proc:
-            window.pid = proc.pid
-            try:
-                if proc.wait():
-                    raise JournalError("Не удалось открыть окно. Проверьте запуск Edge или Chrome.")
-            finally:
-                window.pid = None
-
-
 def main():
     parser = argparse.ArgumentParser(description="Картотека")
     parser.add_argument("--check", action="store_true", help="Проверить сборку и настройки без записи")
     args = parser.parse_args()
     try:
-        settings = load_settings(settings_source(base_dir()))
+        settings = load_settings(config_source())
         window = AppWindow()
         if args.check:
+            if getattr(sys, "frozen", False):
+                from operator_app.embedded import verify_runtime
+                verify_runtime()
             from operator_app.journal import Settings, read_journal
             with tempfile.TemporaryDirectory() as temp:
                 sample = Settings(True, Path(temp) / "check.xlsx", {"Тест": ("Отделение",)})
@@ -309,9 +308,8 @@ def main():
                     if read_journal(sample.path):
                         return 1
             return 0
-        with serve(settings, window) as url:
-            open_window(url, window)
-        return 0
+        from operator_app.embedded import run_window
+        return run_window(settings, serve, window)
     except Exception as exc:
         msg = str(exc) if isinstance(exc, JournalError) else "Ошибка запуска программы. Проверьте локальные файлы и разрешения."
         if args.check:

@@ -1,13 +1,22 @@
+param(
+    [string]$Python = "python",
+    [string]$BuildRoot = "build",
+    [string]$OutputDir = "dist\Kartoteka"
+)
 $ErrorActionPreference = 'Stop'
 Push-Location (Split-Path $PSScriptRoot -Parent)
 try {
-    python -m PyInstaller --noconfirm --clean --onefile --windowed --name Kartoteka --specpath build --workpath build\work --distpath dist\Kartoteka --icon "$PSScriptRoot\ui\kartoteka.ico" --add-data "$PSScriptRoot\ui;operator_app\ui" --paths . --exclude-module numpy --exclude-module pandas --exclude-module PIL --exclude-module lxml --exclude-module tkinter "$PSScriptRoot\desktop.py"
-    if ($LASTEXITCODE) {throw "PyInstaller failed"}
-    $config = if (Test-Path -LiteralPath "$PSScriptRoot\settings.path") { "settings.path" } else { "settings.json" }
-    $target = "dist\Kartoteka\$config"
-    if (!(Test-Path -LiteralPath $target)) {
-        Copy-Item -LiteralPath "$PSScriptRoot\$config" -Destination $target
+    $assets = @("--add-data", "$PSScriptRoot\ui;operator_app\ui")
+    $link = Join-Path $PSScriptRoot "settings.path"
+    if (Test-Path -LiteralPath $link -PathType Leaf) {
+        $assets += @("--add-data", "$link;operator_app\defaults")
     }
+    & $Python -B -m PyInstaller --noconfirm --clean --onefile --windowed --noupx --name Kartoteka `
+        --specpath $BuildRoot --workpath (Join-Path $BuildRoot "work") --distpath $OutputDir `
+        --icon "$PSScriptRoot\ui\kartoteka.ico" @assets --paths . `
+        --exclude-module numpy --exclude-module pandas --exclude-module PIL --exclude-module lxml `
+        --exclude-module PySide6.QtQml --exclude-module PySide6.QtQuick --exclude-module tkinter "$PSScriptRoot\desktop.py"
+    if ($LASTEXITCODE) {throw "PyInstaller failed"}
 } finally {
     Pop-Location
 }
