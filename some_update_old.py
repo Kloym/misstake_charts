@@ -375,7 +375,12 @@ def _check_missing_operation_and_samotek(group, mscrit_match, ib_num, mes_code, 
         samotek_col = 'Допустимость госпитализации "самотёк"'
         samotek_val = 1
         if samotek_col in ref_mscrit.frame.columns:
-            val = ref_mscrit.frame[samotek_col].iat[mscrit_match[0]]
+            # Только для самотёка выбираем наиболее точное из уже допустимых совпадений.
+            # При равном приоритете min сохраняет порядок строк справочника.
+            priority = {mkb_code.partition('.')[0]: 1, mkb_code: 0}
+            diagnoses = ref_mscrit.frame['Код диагноза']
+            rule_pos = min(mscrit_match, key=lambda pos: priority.get(diagnoses.iat[pos], 2))
+            val = ref_mscrit.frame[samotek_col].iat[rule_pos]
             samotek_val = int(val) if pd.notna(val) else 1
             
         if samotek_val == 0:
